@@ -2983,6 +2983,144 @@ harness.suite(function()
       fake_pool.stop(fake)
       built.restore()
     end)
+
+    -- the engine draws a pooled attachment moved from one nested attachment
+    -- to another as though it sat in the part, though every read of it is
+    -- right, so a user's ring of beams nested two deep drew in one place
+    -- whenever their length was scaled (measured in Studio)
+    test("a scaled beam between nested attachments stretches in their part, following them", function()
+      local built = fresh()
+      local CFrame = harness.datatypes.CFrame
+      registry.register(require("@vfx/beam"))
+
+      local part = harness.make("Part")
+      local ring = harness.make("Attachment", part) :: Attachment
+      local holder = harness.make("Attachment", ring) :: Attachment
+      local a0 = harness.make("Attachment", holder) :: Attachment
+      local a1 = harness.make("Attachment", holder) :: Attachment
+      local beam = harness.make("Beam", holder) :: any
+
+      ring.CFrame = CFrame.new(0, 5, 0)
+      holder.CFrame = CFrame.new(10, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)
+      a0.CFrame = CFrame.new(0, 0, 0)
+      a1.CFrame = CFrame.new(0, 0, 10)
+      beam.Attachment0 = a0
+      beam.Attachment1 = a1
+      beam:SetAttribute("LengthScale", 2)
+
+      local function near(a: CFrame, b: CFrame)
+        return (a.Position - b.Position).Magnitude < 1e-4
+          and a.LookVector:Dot(b.LookVector) > 0.9999
+          and a.UpVector:Dot(b.UpVector) > 0.9999
+      end
+
+      -- the throwaways in the part, each where the scaled end stands in it
+      local function landed()
+        local found = {}
+
+        for _, inst in part:GetChildren() do
+          if inst.Name == "_ForgeTempAttachment" then
+            table.insert(found, (inst :: Attachment).CFrame)
+          end
+        end
+
+        local frame = ring.CFrame * holder.CFrame
+
+        return #found == 2
+          and near(found[1], frame * CFrame.new(0, 0, -5))
+          and near(found[2], frame * CFrame.new(0, 0, 15))
+      end
+
+      local env = effects.emit(0, beam)
+
+      scheduler.frame(0)
+
+      expect(landed()).toBe(true)
+
+      holder.CFrame = CFrame.new(-10, 0, 0) * CFrame.Angles(0, -math.pi / 2, 0)
+      scheduler.frame(0.1)
+
+      expect(landed()).toBe(true)
+
+      env:Clear()
+      built.restore()
+    end)
+    test("a pooled scaled beam's throwaways never go into an attachment, emit after emit", function()
+      local built = fresh()
+      registry.register(require("@vfx/beam"))
+
+      local fake = fake_pool.start({ Beam = { "Enabled" }, Attachment = { "CFrame" } })
+      local part = harness.make("Part")
+      local ring = harness.make("Attachment", part) :: Attachment
+      local beams = {}
+
+      -- two holders, so a throwaway one emit let go of can come back for
+      -- the other one's beam
+      for i = 1, 2 do
+        local holder = harness.make("Attachment", ring) :: Attachment
+        local beam = harness.make("Beam", holder) :: any
+
+        holder.CFrame = harness.datatypes.CFrame.new(i * 10, 0, 0)
+        beam.Attachment0 = harness.make("Attachment", holder)
+        beam.Attachment1 = harness.make("Attachment", holder)
+        beam:SetAttribute("LengthScale", 0.9)
+        table.insert(beams, beam)
+      end
+
+      local parents = {}
+
+      for _ = 1, 3 do
+        local env = effects.emit(0, table.unpack(beams))
+
+        scheduler.frame(0)
+
+        for _, inst in part:GetDescendants() do
+          if inst.Name == "_ForgeTempAttachment" then
+            table.insert(parents, inst.Parent.ClassName)
+          end
+        end
+
+        env:Clear()
+        scheduler.frame(0)
+      end
+
+      expect(#parents).toBe(12)
+
+      for _, class in parents do
+        expect(class).toBe("Part")
+      end
+
+      fake_pool.stop(fake)
+      built.restore()
+    end)
+  end)
+
+  harness.describe("a copied emitter ancestry", function()
+    test("carries a nested attachment's frame into the part it copies", function()
+      local CFrame = harness.datatypes.CFrame
+      local part = harness.make("Part")
+      local outer = harness.make("Attachment", part) :: Attachment
+      local inner = harness.make("Attachment", outer) :: Attachment
+      local emitter = harness.make("ParticleEmitter", inner) :: ParticleEmitter
+
+      outer.CFrame = CFrame.new(0, 5, 0) * CFrame.Angles(0, math.pi / 2, 0)
+      inner.CFrame = CFrame.new(1, 0, 0)
+
+      local parent, ancestor = utility.cloneParticleAncestry(emitter, {}, function(obj: Instance)
+        local copy = obj:Clone()
+
+        copy:ClearAllChildren()
+
+        return copy
+      end)
+
+      local copy = parent :: Attachment
+      local want = outer.CFrame * inner.CFrame
+
+      expect(copy.Parent == ancestor).toBe(true)
+      expect((copy.CFrame.Position - want.Position).Magnitude < 1e-4).toBe(true)
+      expect(copy.CFrame.LookVector:Dot(want.LookVector) > 0.9999).toBe(true)
+    end)
   end)
 
   harness.describe("a line's emission", function()
