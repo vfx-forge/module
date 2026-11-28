@@ -631,9 +631,13 @@ harness.suite(function()
 
     test("of asks the classifier as written when the engine refuses its anchored spelling", function()
       registry.clear()
+
+      local refusals = 0
+
       registry.configure({
         query = function(root: Instance, selector: string)
-          if string.find(selector, "^%s*>") then
+          if string.find(selector, "^%s*>") and not string.find(selector, '^> [%w_]+%[Name = ".*"%]$') then
+            refusals += 1
             error("unsupported selector")
           end
 
@@ -652,8 +656,13 @@ harness.suite(function()
       harness.make("Part", rig).Name = "Start"
       harness.make("Part", rig).Name = "End"
 
-      expect(registry.of(rig).id).toBe("mesh")
-      expect(registry.of(plain).id).toBe("spin")
+      for _ = 1, 3 do
+        expect(registry.of(rig).id).toBe("mesh")
+        expect(registry.of(plain).id).toBe("spin")
+      end
+
+      -- once for each module's classifier, never again
+      expect(refusals).toBe(2)
     end)
 
     -- a custom classifier may lead its subject with a tag; spliced after a

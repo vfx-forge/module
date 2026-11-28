@@ -96,9 +96,14 @@ local query = engineQuery
 local spelled: { [string]: boolean } = {}
 local spelledCount = 0
 
+-- the classifiers whose anchored spelling the engine refused once, asked as
+-- written from then on rather than paying the refusal on every classify
+local refused: { [string]: true } = {}
+
 function registry.configure(opts: { query: ((root: Instance, selector: string) -> { Instance })? })
   query = opts.query or engineQuery
   table.clear(spelled)
+  table.clear(refused)
   spelledCount = 0
 end
 
@@ -111,6 +116,7 @@ function registry.clear()
   table.clear(reflected)
   table.clear(shape)
   table.clear(spelled)
+  table.clear(refused)
   spelledCount = 0
 
   registry.version += 1
@@ -1136,7 +1142,8 @@ local function couldBe(inst: Instance, compound: string): boolean
 end
 
 -- the selector asked of the root, and the classifier as written in its place
--- if the engine refuses the anchored spelling of it
+-- if the engine refuses the anchored spelling of it, which is then never
+-- asked again
 local function ask(root: Instance, selector: string, classifier: string): { Instance }
   if selector == classifier then
     return query(root, selector)
@@ -1147,6 +1154,8 @@ local function ask(root: Instance, selector: string, classifier: string): { Inst
   if ok then
     return found
   end
+
+  refused[classifier] = true
 
   return query(root, classifier)
 end
@@ -1345,7 +1354,9 @@ function registry.of(inst: Instance): Module?
       continue
     end
 
-    local selector = if anchors ~= nil then anchored(anchors, inst) else module.classifier
+    local selector = if anchors ~= nil and refused[module.classifier] == nil
+      then anchored(anchors, inst)
+      else module.classifier
 
     if table.find(ask(root, selector, module.classifier), inst) then
       return module
