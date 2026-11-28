@@ -136,6 +136,10 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   local tScale = attrs.TransparencyScale
   local lengthScale = attrs.LengthScale
 
+  -- the model whose scale the rows were read at, before any delay
+  const host = ref:FindFirstAncestorOfClass("Model") :: Model?
+  const scaledFrom = if host ~= nil then host:GetScale() else nil
+
   lifetime.wait(scope, attrs.EmitDelay)
 
   obj.Enabled = true
@@ -186,17 +190,26 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   local att0, att1 = obj.Attachment0, obj.Attachment1
   local cf0, cf1 = att0 and att0.CFrame, att1 and att1.CFrame
 
+  -- how far the model the beam sits in has been scaled since the emit read
+  -- its rows, which every length below is multiplied by, and the throwaways'
+  -- offsets too where the model carries the attachments they stand for
+  local grown = 1
+  local spread = 1
+  local stretch = lengthScale.at(0)
+
   local function setLengthScale(scale: number)
     if not cf0 or not cf1 then
       return
     end
 
+    stretch = scale
+
     -- calculate the original offset vector from att0 to att1
-    local offset = cf1.Position - cf0.Position
+    local offset = (cf1.Position - cf0.Position) * spread
     local halfOffset = offset * 0.5
 
     -- calculate center point
-    local center = cf0.Position + halfOffset
+    local center = cf0.Position * spread + halfOffset
 
     -- scale the half-offsets and apply from center
     local scaledHalfOffset = halfOffset * scale
@@ -233,21 +246,53 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
     setLengthScale(lengthScaleStart)
   end
 
-  tween.drive(scope, width0, function(v: number)
-    obj.Width0 = v
-  end)
+  -- each length as its row last gave it, before the model's growth
+  const lengths: { [string]: number } = {}
 
-  tween.drive(scope, width1, function(v: number)
-    obj.Width1 = v
-  end)
+  const function lengthOf(name: string)
+    return function(v: number)
+      lengths[name] = v;
+      (obj :: any)[name] = v * grown
+    end
+  end
 
-  tween.drive(scope, curve0, function(v: number)
-    obj.CurveSize0 = v
-  end)
+  tween.drive(scope, width0, lengthOf("Width0"))
+  tween.drive(scope, width1, lengthOf("Width1"))
+  tween.drive(scope, curve0, lengthOf("CurveSize0"))
+  tween.drive(scope, curve1, lengthOf("CurveSize1"))
 
-  tween.drive(scope, curve1, function(v: number)
-    obj.CurveSize1 = v
-  end)
+  -- Model:ScaleTo, which a Model effect's Scale row calls every frame, grows
+  -- the attachments and the beam in the model but never this copy, which
+  -- plays in the container: a ring of bent beams grown that way kept its
+  -- curves and widths and drew a diamond. the copy follows the model's
+  -- scale instead, from where it stood when the rows were read
+  if scaledFrom ~= nil and host ~= nil then
+    const thrown = obj.Attachment0 ~= ref.Attachment0
+    const carried = thrown
+      and ref.Attachment0 ~= nil
+      and ref.Attachment1 ~= nil
+      and ref.Attachment0:IsDescendantOf(host)
+      and ref.Attachment1:IsDescendantOf(host)
+
+    lifetime.step(scope, function()
+      const now = host:GetScale() / scaledFrom
+
+      if now == grown then
+        return
+      end
+
+      grown = now
+
+      for name, v in lengths do
+        (obj :: any)[name] = v * grown
+      end
+
+      if carried then
+        spread = now
+        setLengthScale(stretch)
+      end
+    end)
+  end
 
   const flipbookDuration = flipbook_rows.play(scope, ref, attrs, duration, function(texture: string)
     obj.Texture = texture

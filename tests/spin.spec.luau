@@ -744,4 +744,90 @@ harness.suite(function()
       end
     end)
   end)
+
+  harness.describe("a beam in a spin model", function()
+    -- a ring piece: a beam bent between two attachments of the model's part,
+    -- in a model whose Scale grows from 1 to 3 over its one second spin,
+    -- answering the copy the beam played on and the frames it drew
+    local function grown(lengthScale: number?)
+      const m = model({ SpinDuration = 1 }, { Scale = { start = { tween(1, 3) } } })
+      const part = m:FindFirstChildOfClass("Part") :: Part
+      const beam = harness.make("Beam", part) :: Beam
+      const a0 = harness.make("Attachment", part) :: Attachment
+      const a1 = harness.make("Attachment", part) :: Attachment
+
+      a0.CFrame = CFrame.new(-4, 0, 0)
+      a1.CFrame = CFrame.new(4, 0, 0)
+
+      beam.Attachment0 = a0
+      beam.Attachment1 = a1
+      beam.CurveSize0 = 2
+      beam.CurveSize1 = -2
+      beam.Width0 = 1
+      beam.Width1 = 0.5
+      beam:SetAttribute("EffectDuration", NumberRange.new(2, 2))
+
+      if lengthScale ~= nil then
+        beam:SetAttribute("LengthScale", lengthScale)
+      end
+
+      const beam_effect = require("@vfx/beam")
+      const watched = table.clone(beam_effect) :: any
+      local seen: any = nil
+
+      watched.emit = function(ctx: any, attrs: any, props: any)
+        seen = ctx
+
+        return (beam_effect :: any).emit(ctx, attrs, props)
+      end
+
+      registry.register(watched)
+      SCALE[m] = nil
+
+      const env = effects.emit(0, m)
+
+      -- past the spin, the model holding at 3 while the beam still shows
+      for _ = 1, math.round(1.5 / FRAME) do
+        scheduler.frame(FRAME)
+      end
+
+      assert(seen ~= nil and seen.obj ~= beam, "the beam played on no copy")
+
+      const copy = seen.obj :: Beam
+      const out = {
+        scale = SCALE[m],
+        curve0 = copy.CurveSize0,
+        curve1 = copy.CurveSize1,
+        width0 = copy.Width0,
+        width1 = copy.Width1,
+        a0 = copy.Attachment0 and copy.Attachment0.CFrame.Position,
+        a1 = copy.Attachment1 and copy.Attachment1.CFrame.Position,
+        thrown = copy.Attachment0 ~= a0,
+      }
+
+      env:Clear()
+      effects.deinit()
+
+      return out
+    end
+
+    test("its copy keeps its curves and widths in step with the model's scale", function()
+      const drawn = grown()
+
+      near(drawn.scale, 3, "the model's scale")
+      near(drawn.curve0, 6, "CurveSize0")
+      near(drawn.curve1, -6, "CurveSize1")
+      near(drawn.width0, 3, "Width0")
+      near(drawn.width1, 1.5, "Width1")
+    end)
+
+    test("a stretched copy's throwaways stand where the grown model puts its ends", function()
+      const drawn = grown(0.5)
+
+      expect(drawn.thrown).toBe(true)
+      near(drawn.curve0, 6, "CurveSize0")
+      near(drawn.a0.X, -6, "Attachment0's offset")
+      near(drawn.a1.X, 6, "Attachment1's offset")
+    end)
+  end)
 end)
