@@ -490,8 +490,68 @@ function harness.describe(name: string, body: () -> ())
   tiniest.describe(name, body)
 end
 
+-- the task library itself, kept here so a spec that stands in for task.wait
+-- never stands in for the runner's own wait
+local lune_task = require("@lune/task")
+
+-- the longest a test may take, once it has yielded, to finish on the task
+-- scheduler before it counts as stuck
+const SETTLE_SECONDS = 30
+
+-- `body` on a thread of its own, waited on until it finishes. a test body
+-- that yields on the runner's own thread, a plain coroutine.yield with no one
+-- to resume it, ends lune there with exit 0 and no summary, so CI reads it as
+-- green; here such a test fails instead. a body that waits on the task
+-- scheduler (task.wait, task.delay) is waited for, as it was on the runner's
+-- thread
+function harness.finished(body: () -> ())
+  local done = false
+  local failure: any = nil
+
+  local thread = coroutine.create(function()
+    local ok, err = xpcall(body, function(message: any)
+      if type(message) == "string" then
+        return debug.traceback(message, 2)
+      end
+
+      return message
+    end)
+
+    if not ok then
+      failure = err
+    end
+
+    done = true
+  end)
+
+  local resumed, err = coroutine.resume(thread)
+
+  if not resumed then
+    error(err, 0)
+  end
+
+  local deadline = os.clock() + SETTLE_SECONDS
+
+  while not done do
+    if os.clock() > deadline then
+      error(
+        `the test yielded and did not finish within {SETTLE_SECONDS} seconds: on the runner's own thread that yield would have ended the suite with no result`,
+        0
+      )
+    end
+
+    lune_task.wait()
+  end
+
+  if failure ~= nil then
+    error(failure, 0)
+  end
+end
+
 function harness.test(name: string, body: () -> ())
-  tiniest.test(name, body)
+  tiniest.test(name, function()
+    harness.finished(body)
+  end)
 end
 
 function harness.expect(actual: any)
