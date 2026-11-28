@@ -36,8 +36,25 @@ local hooks: { lifetime.WriteHook } = {}
 -- next one is applied
 local totalShakeCF = CFrame.identity
 
--- a camera that no longer reads back the last write was written by somebody
--- else since, and keeps what they wrote
+-- the camera with the last write's shake taken off. one that no longer reads
+-- back that write was written by somebody else since, inside the render step
+-- after the shake (a later binding or a RenderStepped connection), since the
+-- shake comes off before Stepped and Heartbeat: a script there that turns or
+-- leans the camera from where it is builds on the shake, so what they wrote is
+-- kept and the shake under it goes. one that places the camera outright there
+-- overrides the shake on screen anyway, and is left off by that one frame's
+-- shake, where leaving the shake under a lean would have the game's camera
+-- build on it every frame
+local function unshaken(camera: Camera, base: CFrame, written: CFrame): CFrame
+  local current = camera.CFrame
+
+  if current == written then
+    return base
+  end
+
+  return base * written:Inverse() * current
+end
+
 local function undo()
   local camera = workspace.CurrentCamera
   local written = camera:GetAttribute(WRITTEN_ATTRIBUTE)
@@ -48,8 +65,8 @@ local function undo()
 
   local base = camera:GetAttribute(BASE_ATTRIBUTE)
 
-  if base ~= nil and camera.CFrame == written then
-    camera.CFrame = base
+  if base ~= nil then
+    camera.CFrame = unshaken(camera, base, written)
   end
 
   camera:SetAttribute(BASE_ATTRIBUTE, nil)
@@ -152,10 +169,11 @@ local function apply()
   if running then
     local current = camera.CFrame
     local base = camera:GetAttribute(BASE_ATTRIBUTE)
+    local written = camera:GetAttribute(WRITTEN_ATTRIBUTE)
 
-    -- a camera still reading back another copy's shake this frame goes back
-    -- to where that copy found it
-    local before = if base ~= nil and current == camera:GetAttribute(WRITTEN_ATTRIBUTE) then base else current
+    -- a camera still holding another copy's shake this frame goes back to
+    -- where that copy found it
+    local before = if base ~= nil and written ~= nil then unshaken(camera, base, written) else current
 
     camera.CFrame = current * total
 
@@ -216,6 +234,12 @@ function play.init()
     return
   end
 
+  -- the shake comes off as soon as the frame it was drawn in is drawn, so a
+  -- script that writes the camera in Stepped or Heartbeat reads and writes
+  -- the camera without it: a camera placed there stays exactly where it was
+  -- placed, and one turned from where it stands never builds on a shake. the
+  -- undo at the start of the next frame stays for a frame this one missed
+  table.insert(steps, (RunService :: any).PreAnimation:Connect(undo))
   table.insert(steps, scheduler.add("undo", undo, 0, nil, true))
   table.insert(steps, scheduler.add("compute", offer, math.huge, nil, true))
   table.insert(steps, scheduler.add("shake", apply, 0, nil, true))

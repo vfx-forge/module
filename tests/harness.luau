@@ -103,6 +103,9 @@ end
 -- every instance the specs made, filled in below once the pool exists
 local madeSoFar: () -> { Instance }
 
+-- what a PreAnimation connection runs, once the frame has been drawn
+local afterRender: { (deltaTime: number) -> () } = {}
+
 do
   local runService = {
     IsServer = function()
@@ -139,6 +142,28 @@ do
             unbind(binding)
           end,
         }
+      end,
+    },
+
+    -- fired by harness.rendered, standing in for the engine's frame having
+    -- been drawn: what runs after the render and before physics
+    PreAnimation = {
+      Connect = function(_, step: (deltaTime: number) -> ())
+        table.insert(afterRender, step)
+
+        local connection = { Connected = true }
+
+        function connection.Disconnect()
+          connection.Connected = false
+
+          local at = table.find(afterRender, step)
+
+          if at ~= nil then
+            table.remove(afterRender, at)
+          end
+        end
+
+        return connection
       end,
     },
   }
@@ -379,6 +404,13 @@ local harness = {}
 -- one frame of the render step, for a spec that drives a target through an
 -- effect. nothing advances a frame under lune, so a spec advances its own
 harness.render = renderFrame
+
+-- the engine's frame drawn: every PreAnimation connection runs
+function harness.rendered(deltaTime: number?)
+  for _, step in table.clone(afterRender) do
+    step(deltaTime or 0)
+  end
+end
 
 -- lune has no Beam:SetTextureOffset. the stand in keeps every call, in order,
 -- so a spec can say what a beam was handed

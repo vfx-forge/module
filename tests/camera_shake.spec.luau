@@ -149,11 +149,15 @@ harness.suite(function()
       finish(fx)
     end)
 
-    test("a running game keeps a camera somebody else wrote after the shake", function()
+    -- the shake comes off once the frame is drawn, so a camera placed after
+    -- that, in Stepped or Heartbeat, is kept exactly where it was placed
+    test("a running game keeps a camera somebody else placed after the frame was drawn", function()
       start(running)
 
       local fx = shake(nil, 30)
       frames(3)
+
+      harness.rendered()
 
       local other = CFrame.new(7, 8, 9)
       camera.CFrame = other
@@ -161,6 +165,30 @@ harness.suite(function()
       finish(fx)
 
       expect(camera.CFrame == other).toBe(true)
+    end)
+
+    -- one placed inside the render step after the shake cannot say whether it
+    -- placed the camera or turned it from where it was, so it keeps what was
+    -- written and loses the shake under it: a placed camera is off by that one
+    -- frame's shake, where a turned one would have built on it
+    test("a camera written in the render step after the shake keeps the write, less the shake under it", function()
+      start(running)
+
+      local fx = shake(nil, 30)
+      frames(3)
+
+      local written = camera.CFrame
+      local other = CFrame.new(7, 8, 9)
+      camera.CFrame = other
+
+      harness.rendered()
+
+      local after = camera.CFrame
+
+      finish(fx)
+
+      expect(written ~= BASE).toBe(true)
+      expect(near(after, BASE * written:Inverse() * other)).toBe(true)
     end)
 
     test("a shake step that throws keeps shaking once the camera is sound again", function()
@@ -290,13 +318,16 @@ harness.suite(function()
       end)
     end
 
-    test("two copies leave a camera another script wrote between frames where it was written", function()
+    -- a Scriptable camera placed in Heartbeat every frame shows exactly that
+    -- camera, shaken, and is found where it was placed
+    test("two copies leave a camera another script placed each frame after the render where it was placed", function()
       start(running)
       otherShake.init()
 
       local ours = shake(nil, 30)
       local theirs = shakeWith(otherShake, nil, 30)
       local kept = 0
+      local shaken = 0
 
       for i = 1, 10 do
         scheduler.compute(0.1)
@@ -308,6 +339,12 @@ harness.suite(function()
 
         scheduler.late(0.1)
         otherScheduler.late(0.1)
+
+        if i > 1 and not near(camera.CFrame, CFrame.new(i - 1, 0, 0)) then
+          shaken += 1
+        end
+
+        harness.rendered(0.1)
 
         camera.CFrame = CFrame.new(i, 0, 0)
       end
@@ -324,9 +361,52 @@ harness.suite(function()
       finish(ours)
 
       expect(kept).toBe(9)
+      expect(shaken).toBe(9)
       expect(last == CFrame.new(10, 0, 0)).toBe(true)
       expect(left).toBe(nil)
     end)
+
+    -- a game's camera script turns from where the camera looks, and a script
+    -- of the game's own leans the camera on top of it each frame while the
+    -- player moves: in Heartbeat, after the shake came off, or inside the
+    -- render step after the shake, where the shake under the lean is taken
+    -- off with it. either way the camera script never builds on a shake
+    for _, where in { "Heartbeat", "the render step" } do
+      test(`a camera leaned in {where} each frame looks where it looked once the shake ends`, function()
+        start(running)
+
+        local focus = Vector3.new(0, 5, 0)
+        local lean = CFrame.Angles(0, 0, math.rad(5))
+        local look = camera.CFrame.LookVector
+        local fx = shake(nil, 30)
+
+        for _ = 1, 40 do
+          scheduler.compute(0.1)
+
+          camera.CFrame = CFrame.lookAt(focus - camera.CFrame.LookVector * 10, focus)
+
+          scheduler.late(0.1)
+
+          if where == "the render step" then
+            camera.CFrame *= lean
+          end
+
+          harness.rendered(0.1)
+
+          if where == "Heartbeat" then
+            camera.CFrame *= lean
+          end
+        end
+
+        scheduler.compute(0.1)
+
+        local after = camera.CFrame.LookVector
+
+        finish(fx)
+
+        expect((after - look).Magnitude < 1e-3).toBe(true)
+      end)
+    end
 
     test("a falloff of zero with the camera on its origin shakes rather than NaN", function()
       start(notRunning)
