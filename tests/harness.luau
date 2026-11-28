@@ -591,6 +591,7 @@ type Compound = {
   name: string?,
   tags: { string },
   attrs: { { name: string, value: any, any: boolean } },
+  props: { { name: string, value: any } },
   nots: { Selector },
   has: { Chain },
 }
@@ -640,8 +641,29 @@ local function literal(text: string): any
   return (string.gsub(text, "^[\"']?(.-)[\"']?$", "%1"))
 end
 
+-- the index of the `]` closing the bracket at `from`, past any quoted text
+local function closing(s: string, from: number): number
+  local quote: string? = nil
+
+  for i = from + 1, #s do
+    local c = string.sub(s, i, i)
+
+    if quote ~= nil then
+      if c == quote then
+        quote = nil
+      end
+    elseif c == '"' or c == "'" then
+      quote = c
+    elseif c == "]" then
+      return i
+    end
+  end
+
+  return #s
+end
+
 local function parseCompound(s: string): Compound
-  local out: Compound = { class = nil, name = nil, tags = {}, attrs = {}, nots = {}, has = {} }
+  local out: Compound = { class = nil, name = nil, tags = {}, attrs = {}, props = {}, nots = {}, has = {} }
   local i = 1
 
   local class = string.match(s, "^[%a_][%w_]*")
@@ -663,12 +685,15 @@ local function parseCompound(s: string): Compound
       table.insert(out.tags, tag)
       i += 1 + #tag
     elseif c == "[" then
-      local close = string.find(s, "]", i, true) or #s
-      local body = string.sub(s, i + 1, close - 1)
-      local name, valueText = string.match(body, "^%$([%w_]+)=(.*)$")
+      local close = closing(s, i)
+      local body = string.match(string.sub(s, i + 1, close - 1), "^%s*(.-)%s*$")
+      local name, valueText = string.match(body, "^%$([%w_]+)%s*=%s*(.*)$")
+      local property, propertyText = string.match(body, "^([%a_][%w_]*)%s*=%s*(.*)$")
 
       if name then
         table.insert(out.attrs, { name = name, value = literal(valueText), any = false })
+      elseif property then
+        table.insert(out.props, { name = property, value = literal(propertyText) })
       else
         table.insert(out.attrs, { name = string.match(body, "^%$([%w_]+)$") or body, value = nil, any = true })
       end
@@ -731,7 +756,9 @@ local function parseChain(s: string): Chain
     while i <= n do
       local c = string.sub(s, i, i)
 
-      if c == "(" then
+      if c == "[" then
+        i = closing(s, i)
+      elseif c == "(" then
         depth += 1
       elseif c == ")" then
         depth -= 1
@@ -757,10 +784,14 @@ function parseSelector(s: string): Selector
   local depth = 0
   local start = 1
 
-  for i = 1, #s + 1 do
+  local i = 1
+
+  while i <= #s + 1 do
     local c = string.sub(s, i, i)
 
-    if c == "(" then
+    if c == "[" then
+      i = closing(s, i)
+    elseif c == "(" then
       depth += 1
     elseif c == ")" then
       depth -= 1
@@ -768,6 +799,8 @@ function parseSelector(s: string): Selector
       table.insert(out, parseChain(string.sub(s, start, i - 1)))
       start = i + 1
     end
+
+    i += 1
   end
 
   return out
@@ -798,6 +831,16 @@ local function matchCompound(inst: Instance, compound: Compound): boolean
         return false
       end
     elseif v ~= filter.value then
+      return false
+    end
+  end
+
+  for _, filter in compound.props do
+    local ok, v = pcall(function()
+      return (inst :: any)[filter.name]
+    end)
+
+    if not ok or v ~= filter.value then
       return false
     end
   end

@@ -72,7 +72,15 @@ type Shape = {
   -- every chain is made of such compounds through its subject too, so an
   -- instance is classified by walking its ancestry rather than by a query
   whole: boolean,
+  -- each chain anchored to the root `of` asks from, when every chain is
+  -- direct and as deep as the classifier, split after its subject's class
+  -- (see `anchored`)
+  anchors: { Anchor }?,
 }
+
+-- a chain led by the child combinator, `head` through its subject's class and
+-- `tail` the rest of the subject, so a name filter can go between the two
+type Anchor = { head: string, tail: string }
 
 local shape: { [Module]: Shape } = {}
 
@@ -781,13 +789,35 @@ function registry.register(module: Module, isCustom: boolean?, isBundled: boolea
     end
   end
 
+  const depth = registry.depth(module.classifier)
+  const anchors: { Anchor } = {}
+
+  for _, chain in chains do
+    const last = #chain.compounds
+
+    if not chain.direct or last ~= depth + 1 then
+      table.clear(anchors)
+      break
+    end
+
+    const subject = chain.compounds[last]
+    const class = string.match(subject, "^[%a_][%w_]*") or ""
+    const above = table.concat(chain.compounds, " > ", 1, last - 1)
+
+    table.insert(anchors, {
+      head = "> " .. (if above ~= "" then above .. " > " else "") .. class,
+      tail = string.sub(subject, #class + 1),
+    })
+  end
+
   shape[module] = {
-    depth = registry.depth(module.classifier),
+    depth = depth,
     subjects = subjects,
     sole = soleClass(module.classifier, subjects),
     chains = chains,
     byHand = byHand,
     whole = whole,
+    anchors = if #anchors > 0 then anchors else nil,
   }
 
   freezeRows(module.attributes)
@@ -1087,6 +1117,28 @@ local function couldBe(inst: Instance, compound: string): boolean
   return true
 end
 
+-- the classifier as `of` asks it of `inst` from the ancestor as deep as the
+-- classifier: every chain led by the child combinator, so the engine reads the
+-- root's children for its leftmost compound where the plain classifier read
+-- everything below the root (the whole place for an instance in the
+-- workspace), and its subject filtered by the instance's own name where the
+-- name can be spelled in quotes, so the rest of the subject, a `:has` or a
+-- `:not`, is asked only of the instance and its namesakes. either filter keeps
+-- every match the instance could be
+local function anchored(anchors: { Anchor }, inst: Instance): string
+  const name = inst.Name
+  const filter = if string.find(name, "[^ -~]") == nil and string.find(name, '["\\]') == nil
+    then `[Name = "{name}"]`
+    else ""
+  const out = table.create(#anchors)
+
+  for i, anchor in anchors do
+    out[i] = anchor.head .. filter .. anchor.tail
+  end
+
+  return table.concat(out, ", ")
+end
+
 -- a custom classifier asked of an instance with no ancestor to query it from:
 -- "claims" when a lone subject compound matches it outright, "holds" when the
 -- instance carries a subject's class and every tag but the classifier cannot be
@@ -1187,11 +1239,14 @@ function registry.of(inst: Instance): Module?
     end
 
     -- asked from the service rather than the place above it, the furthest a
-    -- query climbs
+    -- query climbs, and anchored from the ancestor as deep as the classifier
     local root = ancestorAt(inst, shaped.depth + 1)
+    local selector = module.classifier
 
     if root ~= nil and root:IsA("DataModel") then
       root = climb(inst, shaped.depth + 1)
+    elseif root ~= nil and shaped.anchors ~= nil then
+      selector = anchored(shaped.anchors, inst)
     end
 
     if root == nil then
@@ -1219,7 +1274,7 @@ function registry.of(inst: Instance): Module?
       end
     end
 
-    if possible and table.find(query(root, module.classifier), inst) then
+    if possible and table.find(query(root, selector), inst) then
       return module
     end
   end

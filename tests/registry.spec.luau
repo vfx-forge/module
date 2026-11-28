@@ -447,6 +447,93 @@ harness.suite(function()
       expect(table.find(roots, place)).toBe(nil)
     end)
 
+    -- the engine walks what a query can reach: the whole tree below its root
+    -- for a plain classifier, the root's children for one anchored with a
+    -- leading `>`. an effect straight under the workspace has the place's
+    -- whole tree beside it, and an emit of it classifies it every time
+    test("of reads only the instance's siblings, never everything beside it", function()
+      registry.clear()
+
+      local walked = 0
+
+      registry.configure({
+        query = function(root: Instance, selector: string)
+          const anchored = string.match(selector, "^%s*>") ~= nil
+
+          walked += if anchored then #root:GetChildren() else #root:GetDescendants()
+
+          return harness.query(root, selector)
+        end,
+      })
+      registry.register(stub("spin", { classifier = "Model:not(Model:has(> BasePart#Start):has(> BasePart#End))" }))
+      registry.register(stub("screen", { classifier = "BasePart[$Enabled=true]:not(.Shockwave >> BasePart)" }))
+      registry.register(stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)" }))
+      registry.register(stub("ring", { classifier = ".Shockwave > #Rings > BasePart" }))
+      harness.reset()
+
+      local place = harness.make("DataModel")
+      local workspace = harness.make("Workspace", place)
+      local rig = harness.make("Model", workspace)
+      local plain = harness.make("Model", workspace)
+      local lit = harness.make("Part", workspace)
+      local wave = harness.make("Model", workspace)
+      local rings = harness.make("Folder", wave)
+      local ring = harness.make("Part", rings)
+
+      harness.make("Part", rig).Name = "Start"
+      harness.make("Part", rig).Name = "End"
+      lit:SetAttribute("Enabled", true)
+      wave:AddTag("Shockwave")
+      rings.Name = "Rings"
+
+      -- the rest of the place, beside them
+      for _ = 1, 20 do
+        local building = harness.make("Model", workspace)
+
+        for _ = 1, 10 do
+          harness.make("Part", building)
+        end
+      end
+
+      local children = #workspace:GetChildren()
+
+      expect(registry.of(rig).id).toBe("mesh")
+      expect(walked <= 2 * children).toBe(true)
+
+      walked = 0
+
+      expect(registry.of(plain).id).toBe("spin")
+      expect(registry.of(lit).id).toBe("screen")
+      expect(walked <= 2 * children).toBe(true)
+
+      walked = 0
+
+      expect(registry.of(ring).id).toBe("ring")
+      expect(walked <= children).toBe(true)
+    end)
+
+    test("of classifies an instance whatever its name spells", function()
+      registry.clear()
+      registry.configure({ query = harness.query })
+      registry.register(stub("spin", { classifier = "Model:not(Model:has(> BasePart#Start):has(> BasePart#End))" }))
+      registry.register(stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)" }))
+      harness.reset()
+
+      local workspace = harness.make("Workspace", harness.make("DataModel"))
+
+      for _, name in { "Fire Effect-2", 'a "big" one', "a, b > c", "x]y", "back\\slash", "" } do
+        local rig = harness.make("Model", workspace)
+        local plain = harness.make("Model", workspace)
+
+        rig.Name, plain.Name = name, name
+        harness.make("Part", rig).Name = "Start"
+        harness.make("Part", rig).Name = "End"
+
+        expect(registry.of(rig).id).toBe("mesh")
+        expect(registry.of(plain).id).toBe("spin")
+      end
+    end)
+
     -- a list asks for any one of its selectors, so a missing first child
     -- rules nothing out and the query is asked
     test("a :has list is left to the query when its first child is missing", function()
