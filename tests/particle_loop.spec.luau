@@ -1,7 +1,11 @@
 local harness = require("@tests/harness")
 local utility = require("@mod/utility")
+local effects = require("@srv/effects")
+local emitters = require("@root/emitters")
 local lifetime = require("@mod/lifetime")
+local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
+local enabled_effects = require("@srv/enabled_effects")
 local particle = require("@root/play/particle")
 local test, expect = harness.test, harness.expect
 
@@ -67,14 +71,20 @@ local function still(at: number)
   }
 end
 
+-- the api's own emit hands its dispatches this, as effects' emitInto does
+local function plainShared(): any
+  return { unc = {}, ref = {}, held = {}, plain = true }
+end
+
 -- an emit of `ref`, played on what `place` answers: the emitter itself, as one
--- in the workspace plays, unless a clone is given, as a template's does
-local function play(ref: any, rows: { [string]: any }, clone: any?): lifetime.emit
+-- in the workspace plays, unless a clone is given, as a template's does.
+-- `shared` is the api's own emit's unless given
+local function play(ref: any, rows: { [string]: any }, clone: any?, shared: any?): lifetime.emit
   local emit = lifetime.emit(nil)
   local fx = lifetime.effect(emit, 0, nil)
 
   lifetime.run(fx, function(scope: lifetime.effect)
-    local ctx = { ref = ref, obj = ref, scope = scope, shared = { unc = {}, ref = {}, held = {} } }
+    local ctx = { ref = ref, obj = ref, scope = scope, shared = shared or plainShared() }
     local attrs = table.clone(rows)
 
     attrs.EmitCount = attrs.EmitCount or 10
@@ -110,13 +120,15 @@ harness.suite(function()
       expect(obj.Enabled).toBe(true)
     end)
 
-    test("tagged, a clear of its emit leaves what its own emission put in the air", function()
+    -- a game cancels a charge-up when its player is hit: the burst goes at
+    -- once, and the emitter, left on, fills again at its Rate
+    test("tagged, a clear of its emit wipes the air as before and leaves it on", function()
       local obj = emitter(true, true)
       local emit = play(obj, {})
 
       lifetime.clear(emit)
 
-      expect(obj.cleared).toBe(0)
+      expect(obj.cleared).toBe(1)
       expect(obj.Enabled).toBe(true)
     end)
 
@@ -149,12 +161,32 @@ harness.suite(function()
       expect(obj.Enabled).toBe(false)
     end)
 
-    test("tagged but switched off, it emits its burst and stays off", function()
+    test("tagged but switched off, it is played over by nothing, bursts and stays off", function()
       local obj = emitter(false, true)
+
+      expect(enabled_effects.emitsOver(obj, 0, true)).toBe(false)
 
       play(obj, {})
 
       expect(obj.emitted).toEqual({ 10 })
+      expect(obj.Enabled).toBe(false)
+    end)
+
+    -- a window holding the emitter on is no emission of its own: the emit
+    -- leaves the emitter to the window, which switches it off as it closes
+    test("tagged, while another emit's window holds it on, an emit is not played over it", function()
+      local obj = emitter(true, true)
+      local window = play(obj, { EmitDuration = 0.3 })
+
+      expect(obj.Enabled).toBe(true)
+      expect(enabled_effects.emitsOver(obj, 0, true)).toBe(false)
+
+      play(obj, {})
+
+      scheduler.frame(0.4)
+      scheduler.frame(0.4)
+
+      expect(window.done).toBe(true)
       expect(obj.Enabled).toBe(false)
     end)
 
@@ -169,6 +201,66 @@ harness.suite(function()
       expect(clone.emitted).toEqual({ 10 })
       expect(clone.Enabled).toBe(false)
       expect(template.Enabled).toBe(false)
+    end)
+  end)
+
+  -- a mesh, bezier, beam or other host copies its template, tag included, and
+  -- emits the copy's children with an emit of its own. that emit plays what
+  -- the host copied as it always has, so the copy's emitter is switched off
+  harness.describe("a host's copy holding a tagged emitter switched on", function()
+    -- what effects hands the dispatcher for `run`, with nothing dispatched
+    local function sharedOf(run: () -> ()): { any }
+      local seen = {}
+      local dispatch = emitters.dispatch
+
+      emitters.dispatch = function(_obj: any, _fx: any, shared: any)
+        table.insert(seen, shared)
+      end
+
+      local ok, err = pcall(run)
+
+      emitters.dispatch = dispatch
+
+      if not ok then
+        error(err, 0)
+      end
+
+      return seen
+    end
+
+    test("is switched off by the host's nested emit, and played over by the api's own", function()
+      registry.clear()
+      registry.configure({ query = harness.query })
+      harness.reset()
+      effects.init({ setup = true } :: any)
+      registry.register(require("@vfx/particle"))
+
+      local copy = harness.make("Part")
+      local child = harness.make("ParticleEmitter", copy)
+
+      child:AddTag(utility.ENABLED_VFX_TAG)
+
+      local nested = sharedOf(function()
+        effects.emitNested(copy, 1, nil, nil)
+      end)
+      local plain = sharedOf(function()
+        effects.emit(0, child)
+      end)
+
+      registry.clear()
+
+      expect(#nested).toBe(1)
+      expect(nested[1].plain).toBe(false)
+      expect(#plain).toBe(1)
+      expect(plain[1].plain).toBe(true)
+
+      -- the copy's emitter played under the nested emit's shared maps
+      local obj = emitter(true, true)
+
+      play(obj, {}, nil, nested[1])
+
+      expect(obj.emitted).toEqual({ 10 })
+      expect(obj.Enabled).toBe(false)
     end)
   end)
 end)

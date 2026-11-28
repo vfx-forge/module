@@ -122,10 +122,12 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
   end
 
   -- one switched on to emit by itself (enabled_effects.emitsOver) takes the
-  -- burst over that and stays on, played where it is; a clone of a template
-  -- never does. any other emitter left enabled would emit on its own; one
-  -- another emit's window holds is that window's to switch off
-  local over = obj == ref and enabled_effects.emitsOver(ref, duration)
+  -- burst of the api's own emit over that and stays on, played where it is;
+  -- a clone of a template and a host's copy never do. any other emitter left
+  -- enabled would emit on its own; one another emit's window holds is that
+  -- window's to switch off
+  local shared = ctx.shared
+  local over = obj == ref and enabled_effects.emitsOver(ref, duration, shared ~= nil and shared.plain)
 
   if not over and ref.Enabled and lifetime.writing(ref, "property", "Enabled") == 0 then
     ref.Enabled = false
@@ -185,10 +187,11 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
 
   -- what is in the air is wiped only by the last emit playing on the emitter,
   -- since every one that has started holds its TimeScale. one still in its
-  -- EmitDelay holds none yet, and wipes nothing, and one over the emitter's
-  -- own emission never does: most of what is in the air is that emission's
+  -- EmitDelay holds none yet, and wipes nothing. one over the emitter's own
+  -- emission wipes that too, so a cancelled burst never hangs in the air; the
+  -- emitter, left on, fills again at its Rate
   lifetime.defer(scope, function(cancelled: boolean)
-    if cancelled and emitted and not over and lifetime.writing(obj, "property", "TimeScale") <= 1 then
+    if cancelled and emitted and lifetime.writing(obj, "property", "TimeScale") <= 1 then
       obj:Clear()
     end
   end)

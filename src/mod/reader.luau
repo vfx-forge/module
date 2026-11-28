@@ -42,6 +42,9 @@ export type Shared = {
   unc: { [Instance]: number },
   ref: { [Instance]: Instance },
   held: { [Instance]: { any } },
+  -- the api's own emit, never a nested one playing what its host copied,
+  -- nor a tick's (effects' emitInto)
+  plain: boolean?,
 }
 
 export type Ctx = {

@@ -224,12 +224,19 @@ end
 -- button ... figure out the best solution"). the tag is the intent: VFX Forge
 -- and api.enable tag an emitter they switch on, as they tag a looping mesh,
 -- while one on only by Roblox's default, as every new emitter is, has no tag
--- and is switched off for its emit as before. an EmitDuration emit opens its
--- window and leaves the emitter off at its end, as before. the tag starts no
--- loop on an emitter: the particle module is not `constant`, so `add` passes
--- it by
-function enabled_effects.emitsOver(obj: Instance, duration: number): boolean
-  return duration <= 0 and (obj :: any).Enabled == true and obj:HasTag(utility.ENABLED_VFX_TAG)
+-- and is switched off for its emit as before. only the api's own emit
+-- (`plain`) plays over one, as only it leaves a loop to its loop: a nested
+-- emit plays a host's copy, which carries the template's tag, and switches
+-- it off as always. an EmitDuration emit opens its window and leaves the
+-- emitter off at its end, as before, and one such window holding the emitter
+-- on is no emission of its own to play over. the tag starts no loop on an
+-- emitter: the particle module is not `constant`, so `add` passes it by
+function enabled_effects.emitsOver(obj: Instance, duration: number, plain: boolean?): boolean
+  return plain == true
+    and duration <= 0
+    and (obj :: any).Enabled == true
+    and obj:HasTag(utility.ENABLED_VFX_TAG)
+    and lifetime.writing(obj, "property", "Enabled") == 0
 end
 
 -- the loop taken off an instance that left where it may run; the signal that

@@ -555,8 +555,9 @@ end
 -- a nested emit was started by, and the instance its children sit under is
 -- that effect's own; `from` tells a nested emit from an on-finish one.
 -- `plain` marks the api's own emit, which leaves a looping instance switched
--- on to its loop (enabled_effects.looping); a nested one plays what its host
--- copied as it always has
+-- on to its loop (enabled_effects.looping) and plays a particle emitter
+-- switched on to emit by itself over it (enabled_effects.emitsOver, read off
+-- `shared.plain`); a nested one plays what its host copied as it always has
 local function emitInto(
   emit: lifetime.emit,
   depth: number,
@@ -566,7 +567,7 @@ local function emitInto(
   plain: boolean,
   ...: Instance
 )
-  local shared: reader.Shared = { unc = {}, ref = {}, held = {} }
+  local shared: reader.Shared = { unc = {}, ref = {}, held = {}, plain = plain }
 
   local list = { ... }
   local modules: { registry.Module? } = table.create(#list)
