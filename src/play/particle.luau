@@ -8,6 +8,7 @@ local timing_common = require("@mod/common/timing")
 local numeric_common = require("@mod/common/numeric")
 
 local pool = require("@srv/pool")
+local enabled_effects = require("@srv/enabled_effects")
 
 -- the longest a particle can live, as authored even while another emit of
 -- the emitter in place has it retimed
@@ -120,9 +121,13 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
     ctx.copied(obj, scope)
   end
 
-  -- an emitter left enabled would emit on its own; one another emit's window
-  -- holds is that window's to switch off
-  if ref.Enabled and lifetime.writing(ref, "property", "Enabled") == 0 then
+  -- one switched on to emit by itself (enabled_effects.emitsOver) takes the
+  -- burst over that and stays on, played where it is; a clone of a template
+  -- never does. any other emitter left enabled would emit on its own; one
+  -- another emit's window holds is that window's to switch off
+  local over = obj == ref and enabled_effects.emitsOver(ref, duration)
+
+  if not over and ref.Enabled and lifetime.writing(ref, "property", "Enabled") == 0 then
     ref.Enabled = false
   end
 
@@ -140,8 +145,10 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
     obj.Enabled = false
   end
 
-  -- the window holds the emitter on, and the last window to close lets it go
-  local enabled = lifetime.write(scope, obj, "property", "Enabled")
+  -- the window holds the emitter on, and the last window to close lets it go.
+  -- an emit over the emitter's own emission opens none: its Enabled stays
+  -- the author's, and no restore of it may switch the emitter later
+  local enabled = if over then nil else lifetime.write(scope, obj, "property", "Enabled")
   local emitted = false
 
   lifetime.wait(scope, attrs.EmitDelay)
@@ -178,9 +185,10 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
 
   -- what is in the air is wiped only by the last emit playing on the emitter,
   -- since every one that has started holds its TimeScale. one still in its
-  -- EmitDelay holds none yet, and wipes nothing
+  -- EmitDelay holds none yet, and wipes nothing, and one over the emitter's
+  -- own emission never does: most of what is in the air is that emission's
   lifetime.defer(scope, function(cancelled: boolean)
-    if cancelled and emitted and lifetime.writing(obj, "property", "TimeScale") <= 1 then
+    if cancelled and emitted and not over and lifetime.writing(obj, "property", "TimeScale") <= 1 then
       obj:Clear()
     end
   end)

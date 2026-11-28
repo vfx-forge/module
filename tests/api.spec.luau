@@ -568,6 +568,38 @@ harness.suite(function()
       registry.clear()
     end)
 
+    -- the tag is what an emit reads to play over an emitter and leave it on
+    -- (enabled_effects.emitsOver), so a game's enable then emit keeps it on.
+    -- a beam has no emit to play over it, and stays untagged
+    test("an emitter switched on wears the tag and switched off loses it, a beam neither", function()
+      local vfx = api()
+
+      registry.register(require("@vfx/particle"))
+      registry.register(require("@vfx/beam"))
+
+      local folder = harness.make("Folder")
+      local emitter = harness.make("ParticleEmitter", folder) :: ParticleEmitter
+      local beam = harness.make("Beam", folder) :: Beam
+
+      emitter.Enabled = false
+      beam.Enabled = false
+
+      vfx.enable(folder)
+
+      expect(emitter.Enabled).toBe(true)
+      expect(emitter:HasTag(utility.ENABLED_VFX_TAG)).toBe(true)
+      expect(beam.Enabled).toBe(true)
+      expect(beam:HasTag(utility.ENABLED_VFX_TAG)).toBe(false)
+
+      vfx.disable(folder)
+
+      expect(emitter.Enabled).toBe(false)
+      expect(emitter:HasTag(utility.ENABLED_VFX_TAG)).toBe(false)
+      expect(beam.Enabled).toBe(false)
+
+      registry.clear()
+    end)
+
     test("an emitter a custom effect classifies keeps its own Enabled and stores the row", function()
       local vfx = api()
 

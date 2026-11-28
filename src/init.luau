@@ -376,11 +376,26 @@ function api.restoreAttributes(obj: Instance, shallow: boolean?)
 end
 
 -- an emitter or beam a custom effect classifies is that effect's, switched
--- through its row like any other
+-- through its row like any other. an emitter switched on here wears the tag
+-- that says it emits by itself, so an emit plays over it and leaves it on
+-- (enabled_effects.emitsOver), and switched off it loses it. tags replicate,
+-- so a server's enable counts for a client's emit
 local function setEnabled(obj: Instance, enabled: boolean)
   local module = registry.of(obj)
 
-  if module == Particle or module == Particle2D or module == Beam then
+  if module == Particle or module == Particle2D then
+    (obj :: any).Enabled = enabled
+
+    if enabled then
+      obj:AddTag(utility.ENABLED_VFX_TAG)
+    else
+      obj:RemoveTag(utility.ENABLED_VFX_TAG)
+    end
+
+    return
+  end
+
+  if module == Beam then
     (obj :: any).Enabled = enabled
     return
   end

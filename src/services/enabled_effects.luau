@@ -218,6 +218,20 @@ function enabled_effects.looping(obj: Instance, module: registry.Module?): boole
   return enabled_effects.placed(obj)
 end
 
+-- whether an emit of a particle emitter playing in place adds its burst over
+-- what the emitter emits by itself and leaves it on (owner, 2026-11-29:
+-- "switch particles off only if the plugin emits them through the emit
+-- button ... figure out the best solution"). the tag is the intent: VFX Forge
+-- and api.enable tag an emitter they switch on, as they tag a looping mesh,
+-- while one on only by Roblox's default, as every new emitter is, has no tag
+-- and is switched off for its emit as before. an EmitDuration emit opens its
+-- window and leaves the emitter off at its end, as before. the tag starts no
+-- loop on an emitter: the particle module is not `constant`, so `add` passes
+-- it by
+function enabled_effects.emitsOver(obj: Instance, duration: number): boolean
+  return duration <= 0 and (obj :: any).Enabled == true and obj:HasTag(utility.ENABLED_VFX_TAG)
+end
+
 -- the loop taken off an instance that left where it may run; the signal that
 -- brings it back stays
 local function stop(obj: Instance)
