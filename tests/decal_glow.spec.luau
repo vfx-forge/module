@@ -322,6 +322,37 @@ harness.suite(function()
       end)
     end)
 
+    -- only a decal with a twin on End is the mesh's to color; another one on
+    -- Start is the author's own, and its Color3 modifier plays on the piece
+    test("a legacy piece's decal with no twin on End keeps its own Color3 modifier", function()
+      staged(function(fake)
+        const from, to = Color3.new(1, 0, 0), Color3.new(0, 0, 1)
+        const m = model({})
+        const own = harness.make("Decal", m:FindFirstChild("Start")) :: any
+
+        own.Name = "Own"
+        tweened(own, "property", "Color3", from, to)
+
+        const env = effects.emit(0, m)
+        const pieces = fake.folder:GetChildren()
+
+        expect(#pieces).toBe(1)
+
+        const worn = pieces[1]:FindFirstChild("Own") :: any
+
+        expect(worn ~= nil).toBe(true)
+        expect(emitters.claims(worn)).toBe(nil)
+
+        scheduler.frame(0.25)
+        scheduler.frame(0.25)
+
+        expect(worn.Color3.B > 0).toBe(true)
+        expect(worn.Color3.R < 1).toBe(true)
+
+        env:Clear()
+      end)
+    end)
+
     test("a plain decal and a mesh model's own decal keep the applier", function()
       staged(function()
         const from, to = Color3.new(1, 0, 0), Color3.new(0, 0, 1)
