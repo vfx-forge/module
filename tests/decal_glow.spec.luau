@@ -290,7 +290,11 @@ harness.suite(function()
 
         registry.configure({
           query = function(root: Instance, selector: string)
-            if root ~= fake.folder and not root:IsDescendantOf(fake.folder) then
+            -- the name filter's check, once a name, reads the model's
+            -- siblings and is no query above a piece
+            const check = string.find(selector, '^> [%w_]+%[Name = ".*"%]$') ~= nil
+
+            if not check and root ~= fake.folder and not root:IsDescendantOf(fake.folder) then
               wide += 1
             end
 

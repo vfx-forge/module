@@ -368,7 +368,11 @@ harness.suite(function()
 
       registry.configure({
         query = function(root: Instance, selector: string)
-          asked += 1
+          -- the name filter's check is no answer to the attribute filter
+          if not string.find(selector, '^> [%w_]+%[Name = ".*"%]$') then
+            asked += 1
+          end
+
           return harness.query(root, selector)
         end,
       })
@@ -460,6 +464,12 @@ harness.suite(function()
         query = function(root: Instance, selector: string)
           const anchored = string.match(selector, "^%s*>") ~= nil
 
+          -- the name filter's check, once a name, reads one parent's children
+          -- and is counted apart
+          if string.find(selector, '^> [%w_]+%[Name = ".*"%]$') then
+            return harness.query(root, selector)
+          end
+
           walked += if anchored then #root:GetChildren() else #root:GetDescendants()
 
           return harness.query(root, selector)
@@ -534,6 +544,145 @@ harness.suite(function()
       end
     end)
 
+    -- a name the engine might read back otherwise in quotes, trimmed or with
+    -- its punctuation taken for selector syntax, is asked with no name filter,
+    -- which the leading `>` alone keeps to the root's children
+    test("of asks a name with edge spaces or selector punctuation with no name filter", function()
+      registry.clear()
+
+      local filtered: { string } = {}
+
+      registry.configure({
+        query = function(root: Instance, selector: string)
+          if string.find(selector, "Name =", 1, true) then
+            table.insert(filtered, selector)
+          end
+
+          return harness.query(root, selector)
+        end,
+      })
+      registry.register(stub("spin", { classifier = "Model:not(Model:has(> BasePart#Start):has(> BasePart#End))" }))
+      registry.register(stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)" }))
+      harness.reset()
+
+      local workspace = harness.make("Workspace", harness.make("DataModel"))
+      local names = { " lead", "trail ", "   ", "it's", "a>b", "f(x)", "a:b", "$x", "#x", "a.b", "a=b", "" }
+      local got, want = {}, {}
+
+      for _, name in names do
+        local rig = harness.make("Model", workspace)
+        local plain = harness.make("Model", workspace)
+
+        rig.Name, plain.Name = name, name
+        harness.make("Part", rig).Name = "Start"
+        harness.make("Part", rig).Name = "End"
+
+        local rigId = registry.of(rig)
+        local plainId = registry.of(plain)
+
+        table.insert(got, `[{name}] {rigId and rigId.id} {plainId and plainId.id}`)
+        table.insert(want, `[{name}] mesh spin`)
+      end
+
+      expect(table.concat(got, "\n")).toBe(table.concat(want, "\n"))
+      expect(table.concat(filtered, "\n")).toBe("")
+    end)
+
+    -- the filter is checked against the engine once a name: an engine that
+    -- read a quoted name as something else would find nothing by it, and the
+    -- instance would go unclassified
+    test("of leaves the name filter off for a name the engine does not find by it", function()
+      registry.clear()
+
+      local checks = 0
+
+      registry.configure({
+        query = function(root: Instance, selector: string)
+          if string.find(selector, "Name =", 1, true) then
+            if string.find(selector, "^> Model%[") then
+              checks += 1
+            end
+
+            return {}
+          end
+
+          return harness.query(root, selector)
+        end,
+      })
+      registry.register(stub("spin", { classifier = "Model:not(Model:has(> BasePart#Start):has(> BasePart#End))" }))
+      registry.register(stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)" }))
+      harness.reset()
+
+      local workspace = harness.make("Workspace", harness.make("DataModel"))
+      local rig = harness.make("Model", workspace)
+      local plain = harness.make("Model", workspace)
+
+      rig.Name, plain.Name = "Fire", "Fire"
+      harness.make("Part", rig).Name = "Start"
+      harness.make("Part", rig).Name = "End"
+
+      for _ = 1, 3 do
+        expect(registry.of(rig).id).toBe("mesh")
+        expect(registry.of(plain).id).toBe("spin")
+      end
+
+      expect(checks).toBe(1)
+    end)
+
+    test("of asks the classifier as written when the engine refuses its anchored spelling", function()
+      registry.clear()
+      registry.configure({
+        query = function(root: Instance, selector: string)
+          if string.find(selector, "^%s*>") then
+            error("unsupported selector")
+          end
+
+          return harness.query(root, selector)
+        end,
+      })
+      registry.register(stub("spin", { classifier = "Model:not(Model:has(> BasePart#Start):has(> BasePart#End))" }))
+      registry.register(stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)" }))
+      harness.reset()
+
+      local workspace = harness.make("Workspace", harness.make("DataModel"))
+      local rig = harness.make("Model", workspace)
+      local plain = harness.make("Model", workspace)
+
+      rig.Name, plain.Name = "Fire", "Fire"
+      harness.make("Part", rig).Name = "Start"
+      harness.make("Part", rig).Name = "End"
+
+      expect(registry.of(rig).id).toBe("mesh")
+      expect(registry.of(plain).id).toBe("spin")
+    end)
+
+    -- a custom classifier may lead its subject with a tag; spliced after a
+    -- class it would be a spelling never asked of the engine before
+    test("a classifier whose subject names no class is asked as written", function()
+      registry.clear()
+
+      local asked: { string } = {}
+
+      registry.configure({
+        query = function(root: Instance, selector: string)
+          table.insert(asked, selector)
+          return harness.query(root, selector)
+        end,
+      })
+      registry.register(stub("tagged", { classifier = ".MyFx:has(> BasePart#Start)" }))
+      harness.reset()
+
+      local workspace = harness.make("Workspace", harness.make("DataModel"))
+      local fx = harness.make("Model", workspace)
+
+      fx.Name = "Fire"
+      fx:AddTag("MyFx")
+      harness.make("Part", fx).Name = "Start"
+
+      expect(registry.of(fx).id).toBe("tagged")
+      expect(table.concat(asked, "\n")).toBe(".MyFx:has(> BasePart#Start)")
+    end)
+
     -- a list asks for any one of its selectors, so a missing first child
     -- rules nothing out and the query is asked
     test("a :has list is left to the query when its first child is missing", function()
@@ -598,7 +747,11 @@ harness.suite(function()
 
       registry.configure({
         query = function(root: Instance, selector: string)
-          asked += 1
+          -- the name filter's check is no answer to the attribute filter
+          if not string.find(selector, '^> [%w_]+%[Name = ".*"%]$') then
+            asked += 1
+          end
+
           return harness.query(root, selector)
         end,
       })

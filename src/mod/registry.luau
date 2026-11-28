@@ -91,8 +91,15 @@ end
 
 local query = engineQuery
 
+-- whether the engine reads a name filter of each name as the name itself,
+-- learned from the first instance asked about under that name
+local spelled: { [string]: boolean } = {}
+local spelledCount = 0
+
 function registry.configure(opts: { query: ((root: Instance, selector: string) -> { Instance })? })
   query = opts.query or engineQuery
+  table.clear(spelled)
+  spelledCount = 0
 end
 
 function registry.clear()
@@ -103,6 +110,8 @@ function registry.clear()
   table.clear(owned)
   table.clear(reflected)
   table.clear(shape)
+  table.clear(spelled)
+  spelledCount = 0
 
   registry.version += 1
 end
@@ -801,7 +810,16 @@ function registry.register(module: Module, isCustom: boolean?, isBundled: boolea
     end
 
     const subject = chain.compounds[last]
-    const class = string.match(subject, "^[%a_][%w_]*") or ""
+    const class = string.match(subject, "^[%a_][%w_]*")
+
+    -- a subject led by a tag, a filter or a pseudo class would be spliced
+    -- into a spelling no classifier of ours is ever asked in, so a module
+    -- with one is asked as written
+    if class == nil then
+      table.clear(anchors)
+      break
+    end
+
     const above = table.concat(chain.compounds, " > ", 1, last - 1)
 
     table.insert(anchors, {
@@ -1117,19 +1135,69 @@ local function couldBe(inst: Instance, compound: string): boolean
   return true
 end
 
+-- the selector asked of the root, and the classifier as written in its place
+-- if the engine refuses the anchored spelling of it
+local function ask(root: Instance, selector: string, classifier: string): { Instance }
+  if selector == classifier then
+    return query(root, selector)
+  end
+
+  const ok, found = pcall(query, root, selector)
+
+  if ok then
+    return found
+  end
+
+  return query(root, classifier)
+end
+
+-- the most names the filter check keeps an answer for, past which it starts
+-- over, so a place of generated names never grows it for good
+const MAX_SPELLED = 4096
+
+-- a name the filter spells: letters, digits, `_` and `-`, with spaces only
+-- between them. any other, and an empty one, is asked with no name filter, which the
+-- leading `>` alone already keeps to the root's children
+local function spellable(name: string): boolean
+  return string.find(name, "^[%w_%-]+$") ~= nil or string.find(name, "^[%w_%-][%w_%- ]*[%w_%-]$") ~= nil
+end
+
+-- whether the engine finds `inst` among its parent's children by a filter of
+-- its name, asked once a name. a filter the engine read otherwise would leave
+-- the instance unclassified, so a name it misses, or a query it refuses, gets
+-- none
+local function filterFinds(inst: Instance, name: string): boolean
+  const known = spelled[name]
+
+  if known ~= nil then
+    return known
+  end
+
+  const ok, found = pcall(query, inst.Parent :: Instance, `> {inst.ClassName}[Name = "{name}"]`)
+  const finds = ok and type(found) == "table" and table.find(found, inst) ~= nil
+
+  if spelledCount >= MAX_SPELLED then
+    table.clear(spelled)
+    spelledCount = 0
+  end
+
+  spelled[name] = finds
+  spelledCount += 1
+
+  return finds
+end
+
 -- the classifier as `of` asks it of `inst` from the ancestor as deep as the
 -- classifier: every chain led by the child combinator, so the engine reads the
 -- root's children for its leftmost compound where the plain classifier read
 -- everything below the root (the whole place for an instance in the
 -- workspace), and its subject filtered by the instance's own name where the
--- name can be spelled in quotes, so the rest of the subject, a `:has` or a
+-- engine reads that name back, so the rest of the subject, a `:has` or a
 -- `:not`, is asked only of the instance and its namesakes. either filter keeps
 -- every match the instance could be
 local function anchored(anchors: { Anchor }, inst: Instance): string
   const name = inst.Name
-  const filter = if string.find(name, "[^ -~]") == nil and string.find(name, '["\\]') == nil
-    then `[Name = "{name}"]`
-    else ""
+  const filter = if spellable(name) and filterFinds(inst, name) then `[Name = "{name}"]` else ""
   const out = table.create(#anchors)
 
   for i, anchor in anchors do
@@ -1241,12 +1309,11 @@ function registry.of(inst: Instance): Module?
     -- asked from the service rather than the place above it, the furthest a
     -- query climbs, and anchored from the ancestor as deep as the classifier
     local root = ancestorAt(inst, shaped.depth + 1)
-    local selector = module.classifier
+    local anchors = shaped.anchors
 
     if root ~= nil and root:IsA("DataModel") then
       root = climb(inst, shaped.depth + 1)
-    elseif root ~= nil and shaped.anchors ~= nil then
-      selector = anchored(shaped.anchors, inst)
+      anchors = nil
     end
 
     if root == nil then
@@ -1274,7 +1341,13 @@ function registry.of(inst: Instance): Module?
       end
     end
 
-    if possible and table.find(query(root, selector), inst) then
+    if not possible then
+      continue
+    end
+
+    local selector = if anchors ~= nil then anchored(anchors, inst) else module.classifier
+
+    if table.find(ask(root, selector, module.classifier), inst) then
       return module
     end
   end
