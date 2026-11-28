@@ -661,8 +661,69 @@ harness.suite(function()
         expect(registry.of(plain).id).toBe("spin")
       end
 
-      -- once for each module's classifier, never again
-      expect(refusals).toBe(2)
+      -- the name's filtered spelling once, then the anchored one once for
+      -- each module's classifier, never again
+      expect(refusals).toBe(3)
+    end)
+
+    -- an engine that refused one name's filtered spelling has said nothing
+    -- about the classifier: that name is asked anchored alone, and every
+    -- other name stays anchored and filtered, never asked of the whole tree
+    test("a refusal of one name's filtered spelling leaves the classifier anchored", function()
+      registry.clear()
+
+      local refusals, filtered, plain = 0, 0, 0
+
+      registry.configure({
+        query = function(root: Instance, selector: string)
+          const check = string.find(selector, '^> [%w_]+%[Name = ".*"%]$') ~= nil
+
+          if not check and string.find(selector, '[Name = "Fire"]', 1, true) then
+            refusals += 1
+            error("unsupported selector")
+          end
+
+          if not check and string.find(selector, '[Name = "Other"]', 1, true) then
+            filtered += 1
+          end
+
+          if not string.find(selector, "^%s*>") then
+            plain += 1
+          end
+
+          return harness.query(root, selector)
+        end,
+      })
+      registry.register(stub("spin", { classifier = "Model:not(Model:has(> BasePart#Start):has(> BasePart#End))" }))
+      registry.register(stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)" }))
+      harness.reset()
+
+      local workspace = harness.make("Workspace", harness.make("DataModel"))
+
+      local function rigged(name: string): (Instance, Instance)
+        local rig = harness.make("Model", workspace)
+        local spin = harness.make("Model", workspace)
+
+        rig.Name, spin.Name = name, name
+        harness.make("Part", rig).Name = "Start"
+        harness.make("Part", rig).Name = "End"
+
+        return rig, spin
+      end
+
+      local fire, fireSpin = rigged("Fire")
+      local other, otherSpin = rigged("Other")
+
+      for _ = 1, 3 do
+        expect(registry.of(fire).id).toBe("mesh")
+        expect(registry.of(fireSpin).id).toBe("spin")
+        expect(registry.of(other).id).toBe("mesh")
+        expect(registry.of(otherSpin).id).toBe("spin")
+      end
+
+      expect(refusals).toBe(1)
+      expect(filtered > 0).toBe(true)
+      expect(plain).toBe(0)
     end)
 
     -- a custom classifier may lead its subject with a tag; spliced after a
