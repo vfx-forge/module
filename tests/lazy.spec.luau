@@ -153,6 +153,17 @@ harness.suite(function()
       expect(loads).toBe(1)
     end)
 
+    -- a start makes the connections its unit lives on, and a connection runs
+    -- as the thread that made it: a first need on another plugin's thread
+    -- would leave the runtime listening as that plugin, gone when it reloads
+    test("the runtime needed from another thread starts every service through the runner", function()
+      local result = probe("foreign")
+
+      expect(result.foreign.ok).toBe(true)
+      expect(result.foreign.onCaller).toEqual({})
+      expect(result.foreign.onRunner).toEqual({ "effects", "enabled_effects", "frame_store", "pool", "texture_loader" })
+    end)
+
     test("a second need while a load waits takes the same module, and the load runs once", function()
       local loads = 0
 

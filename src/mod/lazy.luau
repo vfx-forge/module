@@ -25,6 +25,14 @@ local lazy = {}
 -- answers. The plugin puts the shipped sources back for the length of one
 local host: ((name: string, load: () -> any) -> any)? = nil
 
+-- a runner's hand around a deferred unit's start: it runs `begin` and raises
+-- what it raises. A start makes the connections the unit lives on, and a
+-- connection runs as the thread that made it, so a host whose threads can be
+-- taken from it (a plugin, whose first need may come on another plugin's
+-- thread) starts the unit on one of its own. The require stays where it was
+-- needed: no module connects anything as it loads
+local runner: ((begin: () -> ()) -> ())? = nil
+
 -- in the order they were declared, which is the order the index requires
 -- the modules that declare them
 local Units: { Unit } = {}
@@ -153,7 +161,13 @@ local function load(unit: Unit): any
   unit.module = result
   unit.state = "loaded"
 
-  start(unit)
+  if unit.deferred and runner ~= nil then
+    runner(function()
+      start(unit)
+    end)
+  else
+    start(unit)
+  end
 
   return result
 end
@@ -405,6 +419,10 @@ end
 
 function lazy.setHost(fn: ((name: string, load: () -> any) -> any)?)
   host = fn
+end
+
+function lazy.setRunner(fn: ((begin: () -> ()) -> ())?)
+  runner = fn
 end
 
 return lazy
