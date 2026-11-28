@@ -29,11 +29,22 @@ const function scaledSequence(seq: NumberSequence, tscale: number): NumberSequen
   return NumberSequence.new(keypoints)
 end
 
+-- an offset with its position grown `by` about its parent's origin, as
+-- Model:ScaleTo grows an attachment's
+const function grownBy(cf: CFrame, by: number): CFrame
+  return if by == 1 then cf else CFrame.new(cf.Position * by) * (cf - cf.Position)
+end
+
+-- the attachments each end of a stretched beam sits in, innermost first, and
+-- its own offset in the innermost
+type Nests = { chain0: { Attachment }, chain1: { Attachment }, offset0: CFrame, offset1: CFrame }
+
 -- the clone every emit plays on, with throwaway attachments whenever the
 -- length is not 1: getting this wrong is not cosmetic, since setLengthScale
 -- below would move the real attachments and the scope's restore runs on the
--- clone
-local function prepare(ctx: reader.Ctx, attrs: any): Beam?
+-- clone. answers the attachments each authored end sits in when either end
+-- is nested, which the throwaways then follow every frame
+local function prepare(ctx: reader.Ctx, attrs: any): (Beam?, Nests?)
   local ref = ctx.ref :: Beam
   local scope = ctx.scope
   local att0, att1 = ref.Attachment0, ref.Attachment1
@@ -44,6 +55,7 @@ local function prepare(ctx: reader.Ctx, attrs: any): Beam?
 
   -- the copy keeps its children, which the beam emits as its nested effects
   local clone = pool.take(scope, ref) :: Beam
+  local nests: Nests? = nil
 
   -- any length other than 1 moves attachments, and only throwaway ones may
   -- move, or an overlapping emit would read the scaled ones as authored
@@ -53,8 +65,16 @@ local function prepare(ctx: reader.Ctx, attrs: any): Beam?
     local a = pool.take(scope, att0, true) :: Attachment
     local b = pool.take(scope, att1, true) :: Attachment
 
+    local host0, chain0 = utility.attachmentHost(att0)
+    local host1, chain1 = utility.attachmentHost(att1)
+
     a.Name = "_ForgeTempAttachment"
     b.Name = "_ForgeTempAttachment"
+
+    -- a pool copy is never saved, but one taken before the pool starts is
+    -- Archivable as its source is
+    a.Archivable = false
+    b.Archivable = false
 
     a:AddTag(utility.EMIT_EXCLUDE_TAG)
     b:AddTag(utility.EMIT_EXCLUDE_TAG)
@@ -62,8 +82,20 @@ local function prepare(ctx: reader.Ctx, attrs: any): Beam?
     clone.Attachment0 = a
     clone.Attachment1 = b
 
-    a.Parent = att0.Parent
-    b.Parent = att1.Parent
+    if #chain0 > 0 then
+      a.CFrame = utility.attachmentOffset(chain0, att0.CFrame)
+    end
+
+    if #chain1 > 0 then
+      b.CFrame = utility.attachmentOffset(chain1, att1.CFrame)
+    end
+
+    a.Parent = host0
+    b.Parent = host1
+
+    if #chain0 > 0 or #chain1 > 0 then
+      nests = { chain0 = chain0, chain1 = chain1, offset0 = att0.CFrame, offset1 = att1.CFrame }
+    end
   end
 
   -- the reader has already run by here, so the clone is for what this effect
@@ -74,7 +106,7 @@ local function prepare(ctx: reader.Ctx, attrs: any): Beam?
     ctx.copied(clone, scope)
   end
 
-  return clone
+  return clone, nests
 end
 
 -- where a finished beam's EmitOnFinish plays: a stand-in for the beam's own parent, which it played in before the
@@ -113,7 +145,7 @@ end
 local play = {}
 
 function play.emit(ctx: reader.Ctx, attrs: any, props: any)
-  local obj = prepare(ctx, attrs)
+  local obj, nests = prepare(ctx, attrs)
 
   if obj == nil then
     return
@@ -135,6 +167,10 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   local speed = attrs.Speed
   local tScale = attrs.TransparencyScale
   local lengthScale = attrs.LengthScale
+
+  -- the model whose scale the rows were read at, before any delay
+  const model = ref:FindFirstAncestorOfClass("Model") :: Model?
+  const scaledFrom = if model ~= nil then model:GetScale() else nil
 
   lifetime.wait(scope, attrs.EmitDelay)
 
@@ -184,12 +220,51 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   end
 
   local att0, att1 = obj.Attachment0, obj.Attachment1
-  local cf0, cf1 = att0 and att0.CFrame, att1 and att1.CFrame
+  local stretch = lengthScale.at(0)
+
+  -- how far the model the beam sits in has grown since `from`, where it
+  -- carries both of the beam's authored ends; 1 anywhere else
+  const carried = model ~= nil
+    and ref.Attachment0 ~= nil
+    and ref.Attachment1 ~= nil
+    and ref.Attachment0:IsDescendantOf(model)
+    and ref.Attachment1:IsDescendantOf(model)
+
+  const function grownSince(from: number?): number
+    return if carried and from ~= nil then (model :: Model):GetScale() / from else 1
+  end
+
+  -- the throwaways' offsets as read now, after the delay, and the scale the
+  -- model had then: growth after this is applied on top of them, growth
+  -- during the delay is in them already
+  const read0, read1 = att0 and att0.CFrame, att1 and att1.CFrame
+  const readAt = if model ~= nil then model:GetScale() else nil
+
+  -- where the throwaways stand now in their parent: a nested end's offset
+  -- in the attachment it was authored in, taken before the delay, carried
+  -- through the attachments between as they stand and grown since then; any
+  -- other end's as read, grown since
+  const function based(): (CFrame?, CFrame?)
+    if nests ~= nil then
+      const by = grownSince(scaledFrom)
+
+      return utility.attachmentOffset(nests.chain0, grownBy(nests.offset0, by)),
+        utility.attachmentOffset(nests.chain1, grownBy(nests.offset1, by))
+    end
+
+    const by = grownSince(readAt)
+
+    return read0 and grownBy(read0, by), read1 and grownBy(read1, by)
+  end
+
+  local cf0, cf1 = based()
 
   local function setLengthScale(scale: number)
     if not cf0 or not cf1 then
       return
     end
+
+    stretch = scale
 
     -- calculate the original offset vector from att0 to att1
     local offset = cf1.Position - cf0.Position
@@ -233,21 +308,60 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
     setLengthScale(lengthScaleStart)
   end
 
-  tween.drive(scope, width0, function(v: number)
-    obj.Width0 = v
-  end)
+  -- each length as its row last gave it, before the model's growth
+  const lengths: { [string]: number } = {}
+  local grown = 1
 
-  tween.drive(scope, width1, function(v: number)
-    obj.Width1 = v
-  end)
+  const function lengthOf(name: string)
+    return function(v: number)
+      lengths[name] = v;
+      (obj :: any)[name] = v * grown
+    end
+  end
 
-  tween.drive(scope, curve0, function(v: number)
-    obj.CurveSize0 = v
-  end)
+  tween.drive(scope, width0, lengthOf("Width0"))
+  tween.drive(scope, width1, lengthOf("Width1"))
+  tween.drive(scope, curve0, lengthOf("CurveSize0"))
+  tween.drive(scope, curve1, lengthOf("CurveSize1"))
 
-  tween.drive(scope, curve1, function(v: number)
-    obj.CurveSize1 = v
-  end)
+  -- Model:ScaleTo, which a Model effect's Scale row calls every frame, grows
+  -- the attachments and the beam in the model but never this copy, which
+  -- plays in the container: a ring of bent beams grown that way kept its
+  -- curves and widths and drew a diamond. the copy follows the model's
+  -- scale instead, from where it stood when the rows were read. a nested
+  -- model's own scale already counts every model above it (measured)
+  const thrown = obj.Attachment0 ~= ref.Attachment0
+
+  if model ~= nil or nests ~= nil then
+    lifetime.step(scope, function()
+      if model ~= nil and scaledFrom ~= nil then
+        const now = model:GetScale() / scaledFrom
+
+        if now ~= grown then
+          grown = now
+
+          for name, v in lengths do
+            (obj :: any)[name] = v * grown
+          end
+        end
+      end
+
+      -- a throwaway follows where its authored end stands as the model
+      -- grows and, for a nested end, as the attachments between move
+      if not thrown then
+        return
+      end
+
+      const at0, at1 = based()
+
+      if at0 == cf0 and at1 == cf1 then
+        return
+      end
+
+      cf0, cf1 = at0, at1
+      setLengthScale(stretch)
+    end)
+  end
 
   const flipbookDuration = flipbook_rows.play(scope, ref, attrs, duration, function(texture: string)
     obj.Texture = texture

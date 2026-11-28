@@ -275,6 +275,48 @@ function utility.findFirstClassWithTag(obj: Instance?, class: string, tag: strin
   end
 end
 
+-- whether an attachment parented into `inst` at run time draws from its frame:
+-- a part's or a bone's does, a plain attachment's does not
+local function framesAttachments(inst: Instance)
+  return inst:IsA("BasePart") or inst:IsA("Bone")
+end
+
+-- the part or bone an attachment of the runtime's own goes in to stand for
+-- `attachment`, and the plain attachments between, innermost first. the
+-- engine draws a pooled attachment that it moves from one nested attachment
+-- to another as though it sat in the part, while its Parent, CFrame and
+-- WorldPosition all read right (measured in Studio 2026-11-28 on a user's
+-- ring of wind beams: every emit after the pool began reusing them drew in
+-- one place). one in a part or bone draws right. an attachment nothing
+-- frames answers its own parent and no chain
+function utility.attachmentHost(attachment: Attachment): (Instance?, { Attachment })
+  local chain = {}
+  local at = attachment.Parent
+
+  while at ~= nil and at:IsA("Attachment") and not at:IsA("Bone") do
+    table.insert(chain, at :: Attachment)
+    at = at.Parent
+  end
+
+  if #chain == 0 or at == nil or not framesAttachments(at) then
+    return attachment.Parent, {}
+  end
+
+  return at, chain
+end
+
+-- where an attachment at `offset` in the innermost of `chain` stands in the
+-- part or bone holding them all
+function utility.attachmentOffset(chain: { Attachment }, offset: CFrame): CFrame
+  local frame = offset
+
+  for _, at in chain do
+    frame = at.CFrame * frame
+  end
+
+  return frame
+end
+
 function utility.cloneParticleAncestry(
   particle: ParticleEmitter,
   map: { [Instance?]: Instance },
@@ -321,6 +363,23 @@ function utility.cloneParticleAncestry(
 
       if pa then
         ancestor = pa
+      end
+
+      -- an attachment copied into a copied attachment goes in the part the
+      -- other copy sits in, at the frame it stands at there
+      if
+        parent
+        and parent.Parent
+        and clone:IsA("Attachment")
+        and not clone:IsA("Bone")
+        and parent:IsA("Attachment")
+        and not parent:IsA("Bone")
+        and framesAttachments(parent.Parent)
+      then
+        local attachment = clone :: Attachment
+
+        attachment.CFrame = (parent :: Attachment).CFrame * attachment.CFrame
+        parent = parent.Parent
       end
 
       if parent then
