@@ -11,8 +11,6 @@ local registry = require("@mod/registry")
 local modifiers = require("@mod/modifiers")
 local legacy_mods = require("@mod/legacy_mods")
 
-local pool = require("@srv/pool")
-
 local timing_common = require("@mod/common/timing")
 
 -- how many throwing writes a driven target gets before the applier gives up on
@@ -609,49 +607,16 @@ function emitters.animated(obj: Instance): { [string]: boolean }?
   return claimed
 end
 
--- whether `obj` is a mesh piece's copy of the Start side of its model's decal
--- pair, the decal the mesh plays its color on. the pair's shape is checked
--- before the registry is asked, and the model as the copy's template names it
-const function meshDecal(obj: Instance): boolean
-  const side = obj.Parent
+-- the decals on a mesh's pieces whose Color3 the mesh plays itself: a legacy
+-- mesh's copy of a Start decal with an End twin, and every decal a Mesh
+-- piece wears. the mesh names each as it makes the piece, ahead of the piece's
+-- nested emit, so a dispatch knows one at a lookup, where classifying the
+-- template's model or part asked a query of everything beside it, the whole
+-- place for one in the workspace, for every decal of every piece of every tick
+const MESH_COLORED: { [Instance]: true } = setmetatable({}, { __mode = "k" }) :: any
 
-  if side == nil or side.Name ~= "Start" then
-    return false
-  end
-
-  const template = pool.templateOf(obj)
-  const start = if template ~= nil then template.Parent else nil
-  const model = if start ~= nil then start.Parent else nil
-
-  if template == nil or model == nil or not model:IsA("Model") or model.Parent == game then
-    return false
-  end
-
-  const goal = model:FindFirstChild("End")
-  const twin = if goal ~= nil then goal:FindFirstChild(template.Name) else nil
-
-  if twin == nil or not twin:IsA("Decal") or attr.get(model, "Flipbook", false, true) == true then
-    return false
-  end
-
-  const module = registry.of(model)
-
-  return module ~= nil and module.id == "mesh"
-end
-
--- whether `obj` is a decal on a piece of the Mesh effect, which plays the
--- decal's color on the piece's own copy
-const function forgeMeshDecal(obj: Instance): boolean
-  const template = pool.templateOf(obj)
-  const owner = if template ~= nil then template.Parent else nil
-
-  if owner == nil or not owner:IsA("BasePart") then
-    return false
-  end
-
-  const module = registry.of(owner)
-
-  return module ~= nil and module.id == "forge_mesh"
+function emitters.meshColors(decal: Decal)
+  MESH_COLORED[decal] = true
 end
 
 -- what the effect on `obj` leaves to another writer: whatever an animator
@@ -665,7 +630,7 @@ function emitters.claims(obj: Instance): { [string]: boolean }?
     return animated
   end
 
-  if attr.get(obj, "GlowMode", "None", true) ~= "Color" and not meshDecal(obj) and not forgeMeshDecal(obj) then
+  if attr.get(obj, "GlowMode", "None", true) ~= "Color" and MESH_COLORED[obj] == nil then
     return animated
   end
 

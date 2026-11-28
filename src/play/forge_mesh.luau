@@ -806,6 +806,12 @@ const function piece(
   -- of the piece's own
   const decals = decalsOf(obj)
 
+  -- every decal's color is the mesh's to play, which the dispatch of the
+  -- piece's nested emit is told here, before it starts
+  for _, decal in decals.list do
+    emitters.meshColors(decal)
+  end
+
   -- a piece moving through a list of states samples it into a table of its
   -- own, once a frame, for its pose and its look alike
   const states = launch.states or flight.states

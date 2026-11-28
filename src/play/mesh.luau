@@ -6,6 +6,8 @@ local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local look_common = require("@mod/common/look")
 
+local emitters = require("@root/emitters")
+
 local pool = require("@srv/pool")
 local mover = require("@srv/mover")
 local frame_store = require("@srv/frame_store")
@@ -78,6 +80,12 @@ local function piece(
   -- read before a frame's decal joins the piece, where it would pass for one
   -- of the piece's own
   const decals, flipbooks, twins = utility.getMeshDecals(ref, obj)
+
+  -- a twinned decal's color is the mesh's to play, which the dispatch of the
+  -- piece's nested emit is told here, before it starts
+  for decal in twins do
+    emitters.meshColors(decal)
+  end
 
   const look = look_common.start(scope, obj, start, attrs, duration, { frames = set, textures = textureSet }, {
     owner = ref,

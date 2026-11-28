@@ -14,6 +14,7 @@ const harness = require("@tests/harness")
 const effects = require("@srv/effects")
 const utility = require("@mod/utility")
 const registry = require("@mod/registry")
+const emitters = require("@root/emitters")
 const scheduler = require("@mod/scheduler")
 const mover = require("@srv/mover")
 const fake_pool = require("@tests/fake_pool")
@@ -6497,6 +6498,64 @@ harness.suite(function()
           frames(60)
           expect(census()).toBe(0)
         end)
+      end)
+    end)
+  end)
+
+  harness.describe("an enabled mesh in a full place", function()
+    const BUILT_INS = { require("@vfx/spin"), require("@vfx/screen"), require("@vfx/mesh") }
+
+    -- a passive loop's tick dispatches every piece's decal, on every tick of
+    -- every enabled mesh, and the template's parent may be the workspace with
+    -- the place's whole tree under it: telling the decal apart asks no query
+    test("a tick asks no query above its pieces, however many decals they wear", function()
+      staged(function(fake)
+        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+        const part = template(parent, { EmitCount = 3, Lifetime = NumberRange.new(1, 1), Speed = STILL })
+        const token = enabled_effects.token()
+        const tick = enabled_effects.ticker(part, forge_mesh, token, effects)
+        local wide = 0
+
+        -- every built-in a place has, the screen's classifier among them
+        -- matching any part a passive loop gave Enabled
+        for _, module in BUILT_INS do
+          registry.register(module)
+        end
+
+        decalOn(part, "Base")
+        decalOn(part, "Glow"):SetAttribute("GlowMode", "Color")
+        enabled_effects.switch(part, true)
+
+        for _ = 1, 50 do
+          harness.make("Part", parent)
+        end
+
+        registry.configure({
+          query = function(root: Instance, selector: string)
+            if root ~= fake.folder and not root:IsDescendantOf(fake.folder) then
+              wide += 1
+            end
+
+            return harness.query(root, selector)
+          end,
+        })
+
+        for _ = 1, 4 do
+          tick(1)
+          frames(1)
+        end
+
+        expect(#pieces(fake) > 0).toBe(true)
+        expect(wide).toBe(0)
+
+        for _, piece in pieces(fake) do
+          expect(emitters.claims(piece:FindFirstChild("Base") :: Instance)).toEqual({ Color3 = true })
+        end
+
+        expect(wide).toBe(0)
+
+        enabled_effects.switch(part, false)
+        lifetime.clear(token)
       end)
     end)
   end)

@@ -273,6 +273,51 @@ harness.suite(function()
       end)
     end)
 
+    -- an effect parented straight to the workspace has the place's whole tree
+    -- beside it, and an enabled one dispatches every piece's decal each tick,
+    -- so telling a mesh's decal apart asks no query: an emit asks above itself
+    -- only to classify its own root, however many pieces it makes
+    test("a mesh piece's decal is told apart with no query above the piece", function()
+      staged(function(fake)
+        const m = model({})
+        local wide = 0
+
+        m:SetAttribute("EmitCount", 6)
+
+        for _ = 1, 50 do
+          harness.make("Part", m.Parent)
+        end
+
+        registry.configure({
+          query = function(root: Instance, selector: string)
+            if root ~= fake.folder and not root:IsDescendantOf(fake.folder) then
+              wide += 1
+            end
+
+            return harness.query(root, selector)
+          end,
+        })
+
+        for _ = 1, 3 do
+          effects.emit(0, m):Clear()
+        end
+
+        expect(wide).toBe(3)
+
+        const env = effects.emit(0, m)
+
+        wide = 0
+
+        for _, piece in fake.folder:GetChildren() do
+          expect(emitters.claims(piece:FindFirstChildOfClass("Decal") :: Instance)).toEqual({ Color3 = true })
+        end
+
+        expect(wide).toBe(0)
+
+        env:Clear()
+      end)
+    end)
+
     test("a plain decal and a mesh model's own decal keep the applier", function()
       staged(function()
         const from, to = Color3.new(1, 0, 0), Color3.new(0, 0, 1)
