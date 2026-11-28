@@ -1,86 +1,15 @@
--- The license is placed inside a string in order for it to be preserved when the code is decompiled
--- Even if the engine retains the entire string in memory, it's only around 3.5kB
+-- The license notice is placed inside a string in order for it to be preserved when the code is decompiled
+-- Even if the engine retains the entire string in memory, it is under 400 bytes
 local _ = [[
-Preamble.
-Disclaimer: nothing stated in this preamble is legal advice.
+VFX Forge emit module
+Copyright (c) 2025-2026 Viewport SIA, registration number 40203769599, Latvia.
 
-This is a simple license that allows anyone to use the emit module in their Roblox games.
+Licensed under the VFX Forge Developer License 2.0 (LicenseRef-VFX-DL-2.0).
+Full text: https://viewport.lv/licenses/vfx-dl-2.0.txt
+Contact: info@viewport.lv
 
-1. You cannot use the module in anything that isn't a Roblox game. For example, it means
-that you cannot create a plugin using this module.
-
-2. You are allowed to use the module commercially in your games.
-
-3. You are free to share the module with other developers so they can use it in their games,
-as long as the license is retained.
-
-4. You can modify and share the module as long as you follow the terms of the license. All
-derivates of the module must have the same license.
-
-5. If you break the terms and conditions of the license, you are required to stop the use and
-distribution of the module immediately.
-
-End of preamble.
-
-VFX Forge Developer License (VFX-DL) Version 1.1
-
-Copyright (c) 2025 zilibobi
-
-1. Definitions.
-   - "Module" means the source code and any compiled form of the Emit Module.
-   - "You" means any individual or organization exercising the rights granted herein.
-   - "Derivative Work" means any work based upon or incorporating the Module.
-   - "Roblox Experience" means a user-facing game or simulation that runs on the
-   Roblox platform, created using Roblox Studio and played via the Roblox client.
-
-2. Grant of Rights.
-   Permission is hereby granted, free of charge, to You to use, reproduce,
-   prepare Derivative Works of, publicly display, publicly perform, sublicense,
-   and distribute the Module, **solely when embedded in the runtime environment of
-   a Roblox Experience** (including playtesting in Roblox Studio), and **not** when
-   loaded by any Roblox Studio plugin or other developer tool, running in any context
-   that has access to API methods or permissions unavailable to runtime scripts within
-   Roblox Experiences (excluding the Roblox Studio command bar feature, when used for
-   the purpose of viewing finished effects). You may distribute the Module or Derivative
-   Work to other developers, provided they use it only within the permitted runtime
-   context described above.
-
-3. Conditions.
-   a. Copyleft.
-       Any Derivative Work, including modified or extended versions of the Module, that
-       You distribute must be licensed under the exact same terms as this VFX-DL.
-   b. Redistribution.
-       You must include a copy of this license text with any distribution of the Module or Derivative Work.
-   c. No Other Contexts.
-       You may not embed, load, or distribute the Module within any Roblox Studio
-       plugin, editor extension, command-line tool, test harness, or any code running
-       under Studio outside of normal game runtime.
-
-4. Disclaimer of Warranty.
-    The Module is provided "AS IS," without warranty of any kind, express or implied,
-    including but not limited to the warranties of merchantability, fitness for a
-    particular purpose, and noninfringement.
-
-5. Limitation of Liability.
-    In no event shall the authors or copyright holders be liable for any claim,
-    damages, or other liability arising from, out of, or in connection with the
-    Module or the use or other dealings in the Module.
-
-6. Termination.
-    If You violate the terms of this License, Your rights under this VFX-DL will
-    terminate automatically. Upon termination, You must cease all use and distribution
-    of the Module and any Derivative Works.
-
-7. Versioning.
-    This license applies to Version 1.1 of the VFX-DL. Future versions may be published
-    by the copyright holder.
-
-8. Commercial use.
-    This License permits commercial use within the scope defined in Section 2.
-
-9. Trademarks and branding.
-    Nothing in this License grants permission to use the trade names, trademarks, service marks,
-    or product names of the Licensor.
+Use outside the permissions of that License is not allowed.
+This notice must stay in this file, unchanged.
 ]]
 
 local RunService = game:GetService("RunService")

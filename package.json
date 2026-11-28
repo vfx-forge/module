@@ -14,7 +14,7 @@
   },
   "homepage": "https://docs.zili.dev/forge/authoring/emit-module",
   "author": "zilibobi",
-  "license": "VFX-DL-1.1",
+  "license": "LicenseRef-VFX-DL-2.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "biome check index.d.ts",

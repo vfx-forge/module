@@ -10,7 +10,7 @@
 This is the official repository for the emit module provided by the <a href="https://devforum.roblox.com/t/3867553">VFX Forge</a> Roblox plugin.
 
 ## License
-The emit module is licensed under a custom source-available copyleft license which **<mark>only allows usage within Roblox games</mark>**. That said, feel free to contribute and report bugs.
+The emit module is licensed under the [VFX Forge Developer License 2.0](https://viewport.lv/licenses/vfx-dl-2.0.txt), which allows its use in Roblox games, including commercially. Using it in a plugin needs written permission from Viewport SIA. That said, feel free to contribute and report bugs.
 
 ## Installation
 

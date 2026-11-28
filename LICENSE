@@ -1,82 +1,371 @@
-SPDX-License-Identifier: VFX-DL-1.1
+SPDX-License-Identifier: LicenseRef-VFX-DL-2.0
 
-Preamble.
-Disclaimer: nothing stated in this preamble is legal advice.
+Summary.
+This summary is not part of the License and is not legal advice. Where it differs
+from the License below, the License applies.
 
-This is a simple license that allows anyone to use the emit module in their Roblox games.
+1. You may use the emit module in your Roblox games, including commercially.
+2. Roblox Studio plugins, and games made for creating or editing effects, may run
+   it only with permission emailed by Viewport SIA, and then only to play effects
+   and adjust their emit timing and count. Code you, your team or a general AI
+   assistant writes for you, run in your own Studio session, may use it to play
+   effects and to test your work. Editors, package managers and sync tools may
+   handle its files as usual.
+3. You may run it outside Roblox only to test your work, or to capture pictures
+   and video of effects you made, including for a client, as described in
+   section 5.
+4. You may share the module, including inside models and commissions, as long as
+   its license notice stays with it, unchanged, and the license file goes with it
+   where the form allows. You may not sell the module on its own or as the main
+   part of what you sell.
+5. Changed versions of the module, and code you copy from it, carry this same
+   license. Your game, your other code, your custom effects and the effects you
+   make remain yours.
+6. You may not use the module to train AI models.
+7. If you break the license, you have 30 days to stop and tell Viewport SIA.
+   Viewport SIA may then ask for a remedy; if none is agreed within 60 days, your
+   rights end. A second breach within 12 months ends them at once.
 
-1. You cannot use the module in anything that isn't a Roblox game. For example, it means
-that you cannot create a plugin using this module.
+End of summary.
 
-2. You are allowed to use the module commercially in your games.
+VFX Forge Developer License (VFX-DL) Version 2.0
 
-3. You are free to share the module with other developers so they can use it in their games,
-as long as the license is retained.
-
-4. You can modify and share the module as long as you follow the terms of the license. All
-derivates of the module must have the same license.
-
-5. If you break the terms and conditions of the license, you are required to stop the use and
-distribution of the module immediately.
-
-End of preamble.
-
-VFX Forge Developer License (VFX-DL) Version 1.1
-
-Copyright (c) 2025 zilibobi
+Copyright (c) 2025-2026 Viewport SIA, registration number 40203769599, Latvia.
+Contact: info@viewport.lv
+Canonical text: https://viewport.lv/licenses/vfx-dl-2.0.txt
 
 1. Definitions.
-   - "Module" means the source code and any compiled form of the Emit Module.
-   - "You" means any individual or organization exercising the rights granted herein.
-   - "Derivative Work" means any work based upon or incorporating the Module.
-   - "Roblox Experience" means a user-facing game or simulation that runs on the
-   Roblox platform, created using Roblox Studio and played via the Roblox client.
+   a. "Licensor" means Viewport SIA.
+   b. "Module" means the VFX Forge emit module as the Licensor releases it, in
+      source or any other form, including the files the Licensor distributes as
+      part of it, and any part of it.
+   c. "Modified Module" means the Module with any change made to its code, and any
+      code copied, translated, ported or adapted from the Module, in whatever file
+      or form it appears. Where such code is copied into another file, only that
+      code is a Modified Module. A work does not become a Modified Module, or part
+      of the Module, because it calls the Module, contains it unmodified, is placed
+      inside or beside it, or is loaded or played by it. Except where this License
+      provides otherwise, every provision that applies to the Module applies
+      equally to a Modified Module.
+   d. "You" means any person or organization exercising rights under this License.
+   e. "Roblox Platform" means the services and software that Roblox Corporation
+      provides for building and running Roblox experiences, including Roblox
+      Studio and the Roblox clients and servers, however they are installed or run.
+   f. "Roblox Experience" means a game or other experience made to run on the
+      Roblox Platform, including its server and client scripts and playtests of it
+      in Roblox Studio. An experience whose main purpose is to let its users create
+      or edit Effects for use outside it is not a Roblox Experience and is treated
+      as a Plugin. Any other experience, including one that shows or plays
+      Effects, such as a showcase, a store, or one that plays Effects its players
+      supply, is a Roblox Experience.
+   g. "Effect" means an arrangement of Roblox instances, attributes and settings
+      that the Module can play.
+   h. "Custom Effect" means a module written to the Module's custom effect
+      interface (the SDK), which the Module loads and runs. Code copied from the
+      Module into it, other than SDK Materials, is a Modified Module, and the rest
+      remains a Custom Effect.
+   i. "SDK Materials" means the SDK type definitions in each release of the Module
+      (such as src/sdk/v1/types.luau) and the copy the VFX Forge plugin writes into
+      a place, and the sample code and code examples in the Module's
+      documentation, including its README.
+   j. "Plugin" means a Roblox Studio plugin, an editor extension or other software
+      that works with Roblox Studio or Roblox places, other than Roblox Studio
+      itself and a Roblox Experience, and any code that runs in Roblox Studio
+      outside a running playtest. The following are not Plugins: the Module
+      itself; User Code; Custom Effects, when the Module or the Licensor's own
+      products run them; Development Tools handling the Module as section 2(a)(v)
+      allows; an Emulation Environment used as section 5 allows; and the
+      Licensor's own products.
+   k. "User Code" means code that runs in a person's own Roblox Studio session on
+      their initiative, for their own work or that of their team or organization,
+      and that is written, typed or pasted by them or their team or organization,
+      or written by a general-purpose AI assistant in answer to a request they
+      wrote. Code it calls, such as a module of their project or a library, is
+      part of User Code. User Code does not include: code that a Plugin supplies,
+      prepares, suggests, generates or inserts, including through a button,
+      snippet or command, other than code such an AI assistant writes in answer
+      to such a request; or code that anyone distributes as a tool or product for
+      playing or previewing Effects, other than short examples of how to call the
+      Module.
+   l. "Development Tools" means editors, version control, package managers,
+      compilers, bundlers, linters, sync tools such as Rojo, and similar
+      general-purpose software, when they do not run the Module.
+   m. "Emulation Environment" means software that reproduces part of the Roblox
+      engine or its API outside the Roblox Platform, so that Luau code written for
+      Roblox can run there, such as Lune, including software that renders Roblox
+      content outside the Roblox Platform.
+   n. "Playback" means playing an Effect using only the Module's init, deinit,
+      emit, enable, disable, setSpeed, pause and resume functions, its functions
+      that only read its state, and any others a Written Permission names.
+   o. "Written Permission" means a permission that the Licensor gives by email sent
+      from an address at the viewport.lv domain, and that names the person or
+      organization it is given to, the Plugin it covers and its terms. It is given
+      by the Licensor, not by the individual who sends it, and binds the Licensor.
+      You and the Licensor agree that such an email, and Your reply accepting it,
+      satisfy any requirement of written form between You and the Licensor, to the
+      extent the law allows. A Written Permission prevails over this License only
+      where it says so expressly.
 
-2. Grant of Rights.
-   Permission is hereby granted, free of charge, to You to use, reproduce,
-   prepare Derivative Works of, publicly display, publicly perform, sublicense,
-   and distribute the Module, **solely when embedded in the runtime environment of
-   a Roblox Experience** (including playtesting in Roblox Studio), and **not** when
-   loaded by any Roblox Studio plugin or other developer tool, running in any context
-   that has access to API methods or permissions unavailable to runtime scripts within
-   Roblox Experiences (excluding the Roblox Studio command bar feature, when used for
-   the purpose of viewing finished effects). You may distribute the Module or Derivative
-   Work to other developers, provided they use it only within the permitted runtime
-   context described above.
+2. Grant.
+   a. Subject to this License, the Licensor grants You a worldwide, non-exclusive,
+      royalty-free license to use, copy, modify, publicly display and publicly
+      perform the Module, solely:
+      i.   inside the running scripts of a Roblox Experience, including playtests
+           in Roblox Studio;
+      ii.  from User Code, as set out in section 4(h);
+      iii. in an Emulation Environment, as set out in section 5;
+      iv.  in a Plugin, only with Written Permission, as set out in section 4; and
+      v.   with Development Tools, in the ordinary course of development, such as
+           editing, type-checking, bundling, syncing and hosting it in source
+           repositories and package registries, while making or maintaining a
+           Roblox Experience, a model, an Effect, a Custom Effect, a permitted
+           Plugin or a Modified Module;
+      and to distribute the Module as section 6 allows.
+   b. The Licensor's own products, including the VFX Forge plugin and its MCP
+      tools, may load and run the Module, and You may use the Module through them
+      under their own terms. This does not permit a Plugin or other software to use
+      a copy of the Module that those products have loaded, or to use those
+      products to play Effects as a feature of its own.
 
-3. Conditions.
-   a. Copyleft.
-       Any Derivative Work, including modified or extended versions of the Module, that
-       You distribute must be licensed under the exact same terms as this VFX-DL.
-   b. Redistribution.
-       You must include a copy of this license text with any distribution of the Module or Derivative Work.
-   c. No Other Contexts.
-       You may not embed, load, or distribute the Module within any Roblox Studio
-       plugin, editor extension, command-line tool, test harness, or any code running
-       under Studio outside of normal game runtime.
+3. Commercial use.
+   You may use the Module in Roblox Experiences that earn money, and You may charge
+   for work that includes it, such as commissioned Effects. You may not sell the
+   Module on its own, or as the main part of what You sell.
 
-4. Disclaimer of Warranty.
-    The Module is provided "AS IS," without warranty of any kind, express or implied,
-    including but not limited to the warranties of merchantability, fitness for a
-    particular purpose, and noninfringement.
+4. Plugins.
+   a. Except as section 4(h) allows, You may not make, distribute or use a Plugin
+      that uses the Module without Written Permission. A Plugin uses the Module
+      when it, itself or through code it supplies, inserts or starts:
+      i.   loads, runs or calls the Module, directly or through other code, or
+           reads, parses or extracts code or data from it in order to play,
+           preview, create or edit Effects;
+      ii.  calls a copy of the Module that another program has loaded, including
+           through the shared.vfx global and including a copy that the Licensor's
+           own products have loaded;
+      iii. sets attributes, tags or properties in order to make a running copy of
+           the Module play an Effect; or
+      iv.  inserts or changes scripts in a place, or starts a playtest or a test
+           run, so that the Module plays, for preview, an Effect that the Plugin,
+           or its user through it, selects.
+      Scripts that a Plugin inserts into a place as part of a Roblox Experience,
+      and that play Effects only when that Experience runs, are not use by the
+      Plugin, except under (iv). A Plugin that only copies, inserts or syncs the
+      Module's files into a place or project, and does none of the things in (i)
+      to (iv), does not use the Module.
+   b. The Licensor decides whether to give Written Permission, and may ask for
+      payment for it. A Written Permission applies only to the person or
+      organization and the Plugin it names, and lasts for the period and on the
+      terms it states. It cannot be transferred without the Licensor's consent by
+      email. It also covers use of the Module by the Plugin's users through that
+      Plugin.
+   c. Where a Written Permission states no period and no payment, the Licensor may
+      withdraw it by email with 30 days' notice. Where it states a payment and no
+      period, it ends only when Your rights end under section 10. When a Written
+      Permission ends, You must, within 30 days, stop distributing the Plugin with
+      the Module, and You may not publish new versions of it that use the Module.
+      Users may keep using a version they installed before then.
+   d. Under Written Permission, the Plugin may use the Module only for Playback,
+      and only of Effects in the user's place that the Plugin, or software under
+      the last sentence of this section, did not create, generate or insert,
+      other than copies made under the next sentence. It may copy such an Effect
+      in order to play it, provided that each copy is removed when its Playback
+      ends and is never saved or left in the place, and it may play an Effect
+      again when the Effect's settings change. It may not create, generate,
+      change or convert an Effect that it plays, has played or offers to play
+      through the Module, or offer those functions for such an Effect, whether or
+      not through the Module, except that it may change the Effect's EmitCount,
+      EmitDuration and EmitDelay attributes. Changes the Module makes to an
+      Effect through Playback are not changes by the Plugin. These limits also
+      apply to other software that the Plugin's author distributes with the
+      Plugin, or that sends Effects or commands to it or receives them from it.
+   e. The Plugin may bundle its own copy of the Module, which remains under this
+      License with all its restrictions.
+   f. The Plugin must make its users aware that it contains the Module under this
+      License, by showing the License or a link to it in the Plugin's interface or
+      in its store listing.
+   g. The Plugin must show a credit notice in a form the Licensor approves by
+      Written Permission. The notice must stay in place, and a change to it needs
+      a new approval. The Licensor may ask by email for a change to an approved
+      notice; You then have 30 days to make it, and the request does not by itself
+      put You in breach. The notice must not suggest that the Licensor endorses
+      the Plugin, unless a Written Permission says so.
+   h. User Code may require, initialize and use the Module for Playback, or to
+      test a Roblox Experience or the person's own work, when run from the command
+      bar or another Roblox Studio feature, by a general-purpose AI assistant in
+      answer to a request its user wrote, or from a Plugin whose only function is
+      to run code its user provides, such as a test runner or a story viewer.
+      Such a Plugin may store code its user has written. It may not ship with,
+      download, generate or suggest code that uses the Module, or offer playback
+      of Effects as a feature of its own.
 
-5. Limitation of Liability.
-    In no event shall the authors or copyright holders be liable for any claim,
-    damages, or other liability arising from, out of, or in connection with the
-    Module or the use or other dealings in the Module.
+5. Outside Roblox.
+   a. You may run the Module in an Emulation Environment to test a Roblox
+      Experience, a model, an Effect, a Custom Effect, a permitted Plugin or a
+      Modified Module, for example in automated tests or continuous integration.
+   b. You may run the Module in an Emulation Environment to capture still images
+      or recorded video of Effects You made, including Effects You made for a
+      client, and You may deliver the images and video to others. This does not
+      allow:
+      i.  showing Effects live to a person who creates, edits, chooses or controls
+          them, other than You checking a capture You are making; or
+      ii. offering the capture, rendering or preview of Effects made by others as a
+          service or product, whether paid or free, hosted or distributed.
+   c. You may not distribute or make available an Emulation Environment, or other
+      software that runs outside the Roblox Platform, that includes the Module or
+      is made to obtain it. This does not apply to test code that is part of the
+      source of a work listed in section 5(a) and is used only to test it.
+   d. Other than as this section, section 2(a)(v) and section 8(b) allow, You may
+      not run, port or use the Module outside the Roblox Platform.
+   e. Screenshots and screen recordings of Effects playing in a Roblox Experience
+      or in Roblox Studio, and images and video captured under section 5(b), are
+      not restricted by this License.
 
-6. Termination.
-    If You violate the terms of this License, Your rights under this VFX-DL will
-    terminate automatically. Upon termination, You must cease all use and distribution
-    of the Module and any Derivative Works.
+6. Distribution.
+   a. Subject to section 3, You may distribute the Module, on its own or inside a
+      model, package, place file, kit or other work, including commissioned work
+      and items on the Roblox Creator Store, provided that:
+      i.   where the copy includes the Module's main file (init.luau, or the
+           Module's root ModuleScript), the license notice at its top, which
+           names this License and gives the address of its full text, stays in
+           it, unchanged and as plain readable text, in every form, including
+           bundled, minified, obfuscated and compiled forms; where a tool removes
+           or encodes the notice, You include it, in readable form, with that
+           copy;
+      ii.  where the form You distribute allows separate files, such as a
+           repository, package or archive, the License is included as a separate
+           file; otherwise, such as in a single model file, the notice under (i)
+           is enough; and
+      iii. code copied from the Module into another file carries, where it
+           appears, a notice that it comes from the VFX Forge emit module and is
+           under this License, with a link to it.
+   b. Anyone who receives the Module from You receives a license to it from the
+      Licensor under this License, in the version or versions the copy is under.
+      You may not impose further restrictions on their exercise of the rights this
+      License gives in the Module. You may apply Your own terms to the rest of the
+      work You deliver, and a permitted Plugin may use technical protection, as
+      long as those terms leave recipients free to use and share the Module itself
+      under this License.
+   c. A Plugin that uses the Module may contain and distribute it only as section
+      4 allows. Any other Plugin may contain and distribute it as this section
+      allows.
+   d. Delivery of a Roblox Experience's scripts to its players' devices by the
+      Roblox Platform is not distribution under this section.
 
-7. Versioning.
-    This license applies to Version 1.0 of the VFX-DL. Future versions may be published
-    by the copyright holder.
+7. Modified Modules, Custom Effects and Your own work.
+   a. Any Modified Module You distribute must be under this License, with no
+      further restrictions and no change to its terms.
+   b. This License does not extend to Your Roblox Experience, Your other code, the
+      Effects You make, or Your Custom Effects, which remain Yours and which You
+      may license as You choose. Your other code does not include code copied,
+      translated, ported or adapted from the Module.
+   c. You may copy, change and distribute the SDK Materials in any of Your work,
+      on any terms, free of the conditions of this License.
 
-8. Commercial use.
-    This License permits commercial use within the scope defined in Section 2.
+8. Artificial intelligence.
+   a. You may not use the Module, or any part of it, to train or fine-tune any
+      machine-learning or artificial-intelligence model, or include it in a
+      dataset for such use.
+   b. Giving the Module to an AI tool as context while developing a Roblox
+      Experience, a permitted Plugin, an Effect or a Custom Effect, and using the
+      Licensor's own products with AI tools, is not prohibited.
+   c. The Licensor expressly reserves the Module and its documentation from text
+      and data mining under Article 4(3) of Directive (EU) 2019/790 and the laws
+      that implement it, including in Latvia, and under any similar law elsewhere.
+      The reservation is also expressed by machine-readable means on the
+      Licensor's websites, including viewport.lv.
 
-9. Trademarks and branding.
-    Nothing in this License grants permission to use the trade names, trademarks, service marks,
-    or product names of the Licensor.
+9. Trademarks.
+   This License grants no right to use the names, trademarks or logos of the
+   Licensor or of VFX Forge, except as needed to describe the origin of the Module
+   and as section 4(g) requires.
+
+10. Breach and cure.
+   a. If You breach this License, Your rights end 30 days after You become aware
+      of the breach, including by the Licensor telling You of it, unless within
+      those 30 days You stop the breach and tell the Licensor of it at
+      info@viewport.lv. For a breach of section 8, stopping the breach includes
+      deleting the dataset and ceasing to use or distribute any model trained or
+      fine-tuned in breach, unless the Licensor agrees otherwise by email. This
+      section does not make a breach permitted.
+   b. If You do both, Your rights continue. Within 30 days of Your notice, the
+      Licensor may ask by email for a remedy, which may include compensation, and
+      You and the Licensor shall then negotiate it in good faith. If no remedy is
+      agreed by email within 60 days of that request, Your rights end; if one is
+      agreed, they continue on the agreed terms.
+   c. If You begin a new breach of this License within 12 months after a notice
+      You gave under section 10(a), Your rights end at once.
+   d. In this section, a breach of this License includes a breach of a Written
+      Permission. When Your rights end, You must stop using and distributing the
+      Module. The rights of people who received the Module from You and comply
+      with this License continue.
+
+11. Disclaimer of warranty.
+   The Module is provided "as is", without warranty of any kind, express or
+   implied, including warranties of merchantability, fitness for a particular
+   purpose and non-infringement, to the extent permitted by law.
+
+12. Limitation of liability.
+   To the extent permitted by law, the Licensor is not liable for any loss or
+   damage arising from or in connection with the Module or its use, including loss
+   of data, profits or revenue. Where a Written Permission provides for payment,
+   the Licensor's total liability in connection with it is limited, to the extent
+   permitted by law, to the amounts paid under it in the 12 months before the
+   claim. Nothing in this License excludes or limits liability that cannot be
+   excluded or limited by law, including liability for intent or gross negligence,
+   for death or personal injury, or under laws on liability for defective
+   products.
+
+13. Versions.
+   a. The Licensor may publish later versions of this License under
+      https://viewport.lv/licenses/. The latest version is at
+      https://viewport.lv/licenses/vfx-dl.txt.
+   b. You may use, modify and distribute a copy of the Module received under this
+      version under this version or, at Your choice, under any later version the
+      Licensor publishes.
+   c. When You distribute the Module, the recipient receives it under the versions
+      You received it under, with the same choice.
+   d. The Licensor also makes every earlier release of the Module available under
+      this version, in addition to the version it was released under.
+
+14. Rights under law.
+   Nothing in this License limits rights You have by law that a license cannot
+   exclude, including under Articles 5(2), 5(3) and 6 of Directive 2009/24/EC as
+   implemented in the law that applies to You.
+
+15. Contributions.
+   Unless the Licensor agrees otherwise by email, by submitting a contribution to
+   the Module to the Licensor You grant the Licensor a perpetual, worldwide,
+   non-exclusive, royalty-free, irrevocable license to use, modify, sublicense and
+   distribute it on any terms, including in its own products and under any version
+   of this License, and You confirm that You have the right to grant it.
+
+16. Governing law and jurisdiction.
+   a. This License is governed by the laws of the Republic of Latvia, without
+      regard to its conflict of laws rules.
+   b. The courts of Latvia have exclusive jurisdiction over claims against the
+      Licensor arising from this License.
+   c. This section does not deprive a consumer of the protection of the mandatory
+      laws of the country where the consumer lives, or of any right to bring or
+      defend a claim in its courts.
+
+17. General.
+   a. Acceptance. You accept this License by using, modifying or distributing the
+      Module. Without it, You have no right to do so. A player of a Roblox
+      Experience does not need this License.
+   b. Reservation. The Licensor reserves all rights not expressly granted. No
+      patent, trademark or other right is granted by implication.
+   c. Severability. If a provision of this License is held invalid or
+      unenforceable, the rest remains in effect, and that provision applies to the
+      greatest extent the law allows.
+   d. Entire terms. This License, any Written Permission given to You and, for use
+      through the Licensor's own products, the terms of those products are the
+      entire terms between You and the Licensor about the Module.
+   e. No waiver. A failure or delay by the Licensor in enforcing this License is
+      not a waiver.
+   f. Survival. Sections 8, 10(d), 11, 12, 15, 16 and 17 survive the end of Your
+      rights.
+   g. Notices. Notices to the Licensor go to info@viewport.lv. Notices to You may
+      go to any email address You have given the Licensor or publish for the work
+      concerned.
+   h. Language. The English text of this License is authoritative. Translations
+      are for information only.
