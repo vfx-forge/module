@@ -239,7 +239,15 @@ function play.init()
   -- the camera without it: a camera placed there stays exactly where it was
   -- placed, and one turned from where it stands never builds on a shake. the
   -- undo at the start of the next frame stays for a frame this one missed
-  table.insert(steps, (RunService :: any).PreAnimation:Connect(undo))
+  -- an engine without PreAnimation, where reading a missing member throws,
+  -- has only the next frame's undo
+  const found, afterRender = pcall(function()
+    return (RunService :: any).PreAnimation
+  end)
+
+  if found and afterRender ~= nil then
+    table.insert(steps, afterRender:Connect(undo))
+  end
   table.insert(steps, scheduler.add("undo", undo, 0, nil, true))
   table.insert(steps, scheduler.add("compute", offer, math.huge, nil, true))
   table.insert(steps, scheduler.add("shake", apply, 0, nil, true))
