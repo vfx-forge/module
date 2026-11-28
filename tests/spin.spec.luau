@@ -14,16 +14,44 @@ local test, expect = harness.test, harness.expect
 
 frame.configure(harness.fakeEncoding, harness.fakeCompression)
 
--- lune's Model has no pivot or scale of its own
+-- lune's Model has no pivot or scale of its own. as measured in Studio, a
+-- model's scale counts every model above it (an inner model at 0.5 under an
+-- outer one scaled to 3 reads 1.5), and ScaleTo moves the attachments in its
+-- parts with it. SCALE holds each model's own share
 const SCALE: { [Instance]: number } = {}
 const PIVOT: { [Instance]: CFrame } = {}
 
+const function above(m: Instance): number
+  local s = 1
+  local at = m.Parent
+
+  while at ~= nil do
+    if at.ClassName == "Model" then
+      s *= SCALE[at] or 1
+    end
+
+    at = at.Parent
+  end
+
+  return s
+end
+
 roblox.implementMethod("Model", "GetScale", function(m: Instance)
-  return SCALE[m] or 1
+  return (SCALE[m] or 1) * above(m)
 end)
 
 roblox.implementMethod("Model", "ScaleTo", function(m: Instance, s: number)
-  SCALE[m] = s
+  const was = (SCALE[m] or 1) * above(m)
+
+  SCALE[m] = s / above(m)
+
+  for _, inst in m:GetDescendants() do
+    if inst:IsA("Attachment") and inst.Parent ~= nil and inst.Parent:IsA("BasePart") then
+      const att = inst :: Attachment
+      const at = att.CFrame
+      att.CFrame = CFrame.new(at.Position * (s / was)) * (at - at.Position)
+    end
+  end
 end)
 
 roblox.implementMethod("Model", "GetPivot", function(m: Instance)
@@ -742,6 +770,120 @@ harness.suite(function()
         samePose(replayed[i].pivot, solo[i - ENDS].pivot, `second emit, frame {i}`)
         near(replayed[i].scale, solo[i - ENDS].scale, `second emit, scale at frame {i}`)
       end
+    end)
+  end)
+
+  harness.describe("a beam in a spin model", function()
+    -- a ring piece: a beam bent between two attachments of the model's part,
+    -- in a model whose Scale grows from 1 to 3 over its one second spin,
+    -- answering the copy the beam played on and the frames it drew
+    local function grown(lengthScale: number?, opts: { nested: boolean?, delay: number? }?)
+      const m = model({ SpinDuration = 1 }, { Scale = { start = { tween(1, 3) } } })
+      local part = m:FindFirstChildOfClass("Part") :: Part
+
+      -- the ring a model deeper: its part in a model of its own, which the
+      -- spin's model holds
+      if opts ~= nil and opts.nested then
+        part = harness.make("Part", harness.make("Model", m)) :: Part
+      end
+
+      const beam = harness.make("Beam", part) :: Beam
+      const a0 = harness.make("Attachment", part) :: Attachment
+      const a1 = harness.make("Attachment", part) :: Attachment
+
+      a0.CFrame = CFrame.new(-4, 0, 0)
+      a1.CFrame = CFrame.new(4, 0, 0)
+
+      beam.Attachment0 = a0
+      beam.Attachment1 = a1
+      beam.CurveSize0 = 2
+      beam.CurveSize1 = -2
+      beam.Width0 = 1
+      beam.Width1 = 0.5
+      beam:SetAttribute("EffectDuration", NumberRange.new(2, 2))
+
+      if lengthScale ~= nil then
+        beam:SetAttribute("LengthScale", lengthScale)
+      end
+
+      if opts ~= nil and opts.delay ~= nil then
+        beam:SetAttribute("EmitDelay", opts.delay)
+      end
+
+      const beam_effect = require("@vfx/beam")
+      const watched = table.clone(beam_effect) :: any
+      local seen: any = nil
+
+      watched.emit = function(ctx: any, attrs: any, props: any)
+        seen = ctx
+
+        return (beam_effect :: any).emit(ctx, attrs, props)
+      end
+
+      registry.register(watched)
+      SCALE[m] = nil
+
+      const env = effects.emit(0, m)
+
+      -- past the spin, the model holding at 3 while the beam still shows
+      for _ = 1, math.round(1.5 / FRAME) do
+        scheduler.frame(FRAME)
+      end
+
+      assert(seen ~= nil and seen.obj ~= beam, "the beam played on no copy")
+
+      const copy = seen.obj :: Beam
+      const out = {
+        scale = SCALE[m],
+        curve0 = copy.CurveSize0,
+        curve1 = copy.CurveSize1,
+        width0 = copy.Width0,
+        width1 = copy.Width1,
+        a0 = copy.Attachment0 and copy.Attachment0.CFrame.Position,
+        a1 = copy.Attachment1 and copy.Attachment1.CFrame.Position,
+        thrown = copy.Attachment0 ~= a0,
+      }
+
+      env:Clear()
+      effects.deinit()
+
+      return out
+    end
+
+    test("its copy keeps its curves and widths in step with the model's scale", function()
+      const drawn = grown()
+
+      near(drawn.scale, 3, "the model's scale")
+      near(drawn.curve0, 6, "CurveSize0")
+      near(drawn.curve1, -6, "CurveSize1")
+      near(drawn.width0, 3, "Width0")
+      near(drawn.width1, 1.5, "Width1")
+    end)
+
+    test("a ring a model deeper follows the spin's model, whose scale its own counts", function()
+      const drawn = grown(nil, { nested = true })
+
+      near(drawn.curve0, 6, "CurveSize0")
+      near(drawn.width1, 1.5, "Width1")
+    end)
+
+    -- the model grows during the delay, and the throwaways with it, before
+    -- the beam reads where they stand: that growth is counted once
+    test("a stretched copy emitted after a delay grows its throwaways once", function()
+      const drawn = grown(0.5, { delay = 0.5 })
+
+      near(drawn.curve0, 6, "CurveSize0")
+      near(drawn.a0.X, -6, "Attachment0's offset")
+      near(drawn.a1.X, 6, "Attachment1's offset")
+    end)
+
+    test("a stretched copy's throwaways stand where the grown model puts its ends", function()
+      const drawn = grown(0.5)
+
+      expect(drawn.thrown).toBe(true)
+      near(drawn.curve0, 6, "CurveSize0")
+      near(drawn.a0.X, -6, "Attachment0's offset")
+      near(drawn.a1.X, 6, "Attachment1's offset")
     end)
   end)
 end)
