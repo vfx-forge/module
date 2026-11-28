@@ -1713,8 +1713,10 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     pool.refresh(template)
   end
 
-  -- a plain emit of an enabled template switches it off; the tick's own emits
-  -- leave it as it is
+  -- an emit of an enabled template switches it off; the tick's own emits leave
+  -- it as it is. the api's emit of one its loop plays never gets here
+  -- (enabled_effects.looping): this is a window's, a nested one's, or one no
+  -- loop holds
   if attrs.Enabled and not ctx.constant then
     enabled_effects.switch(template, false)
   end

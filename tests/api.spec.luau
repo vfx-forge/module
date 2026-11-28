@@ -352,6 +352,26 @@ harness.suite(function()
       end)
     end)
 
+    -- owner, 2026-11-28: "emit should probably ignore Enabled". the loop
+    -- enable started untagged in a running game counts as the tag's would
+    test("an emit of a mesh enable switched on leaves it on and its loop ticking", function()
+      passive(function(stand: any)
+        local m = model()
+
+        attr.set(m, "EmitDuration", 0)
+        stand.vfx.enable(m)
+        harness.render(0.21)
+
+        local env = effects.emit(0, m)
+
+        harness.render(0.21)
+
+        expect(stand.seen.passive).toBe(2)
+        expect(attr.get(m, "Enabled", false)).toBe(true)
+        expect(env.Finished:getStatus()).toBe("Resolved")
+      end)
+    end)
+
     test("enable in edit mode adds the tag, and disable stops the loop and removes it", function()
       passive(function(stand: any)
         local m = model()
@@ -578,7 +598,7 @@ harness.suite(function()
       registry.clear()
     end)
 
-    test("an emit of a cached enabled mesh stops its passive loop", function()
+    test("an emit with an EmitDuration of a cached enabled mesh stops its loop", function()
       passive(function(stand: any)
         local m = model()
 
@@ -600,7 +620,7 @@ harness.suite(function()
       end)
     end)
 
-    test("an emit of a cached enabled untagged mesh stops its passive loop and removes its record", function()
+    test("an emit with an EmitDuration of an enabled untagged mesh stops its loop and removes its record", function()
       passive(function(stand: any)
         local m = model()
 

@@ -6,6 +6,7 @@ local utility = require("@mod/utility")
 local registry = require("@mod/registry")
 local emitters = require("@root/emitters")
 local lifetime = require("@mod/lifetime")
+local enabled_effects = require("@srv/enabled_effects")
 local scheduler = require("@mod/scheduler")
 
 local numeric_common = require("@mod/common/numeric")
@@ -552,13 +553,17 @@ end
 -- every root's scan is taken before anything runs, so the clocks a controller
 -- scales stand before the first effect under it starts. `host` is the effect
 -- a nested emit was started by, and the instance its children sit under is
--- that effect's own; `from` tells a nested emit from an on-finish one
+-- that effect's own; `from` tells a nested emit from an on-finish one.
+-- `plain` marks the api's own emit, which leaves a looping instance switched
+-- on to its loop (enabled_effects.looping); a nested one plays what its host
+-- copied as it always has
 local function emitInto(
   emit: lifetime.emit,
   depth: number,
   host: lifetime.effect?,
   from: string,
   budget: number?,
+  plain: boolean,
   ...: Instance
 )
   local shared: reader.Shared = { unc = {}, ref = {}, held = {} }
@@ -589,6 +594,14 @@ local function emitInto(
   for i, obj in list do
     table.insert(jobs, { obj = obj, depth = depth, effect = modules[i] })
     collectDescendants(jobs, obj, depth + 1, scans[i])
+  end
+
+  if plain then
+    for i = #jobs, 1, -1 do
+      if enabled_effects.looping(jobs[i].obj, jobs[i].effect) then
+        table.remove(jobs, i)
+      end
+    end
   end
 
   start(emit, depth, jobs, shared, placement, budget)
@@ -647,9 +660,9 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
     local priority, budget = optionsOf(last)
 
     emit.priority = priority or 0
-    emitInto(emit, depth, nil, "", budget, table.unpack({ ... }, 1, count - 1))
+    emitInto(emit, depth, nil, "", budget, true, table.unpack({ ... }, 1, count - 1))
   else
-    emitInto(emit, depth, nil, "", nil, ...)
+    emitInto(emit, depth, nil, "", nil, true, ...)
   end
 
   lifetime.seal(emit)
@@ -723,7 +736,7 @@ local function emitChildren(
   end
 
   if #children > 0 then
-    emitInto(emit, depth, parentScope, from, nil, table.unpack(children))
+    emitInto(emit, depth, parentScope, from, nil, false, table.unpack(children))
   end
 
   lifetime.seal(emit)

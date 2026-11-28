@@ -197,8 +197,10 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     return
   end
 
-  -- a plain emit of an enabled model switches it off; the tick's own emits
-  -- leave it as it is
+  -- an emit of an enabled model switches it off; the tick's own emits leave
+  -- it as it is. the api's emit of one its loop plays never gets here
+  -- (enabled_effects.looping): this is a window's, a nested one's, or one no
+  -- loop holds
   if attrs.Enabled and not ctx.constant then
     enabled_effects.switch(ref, false)
   end

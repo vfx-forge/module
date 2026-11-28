@@ -1143,6 +1143,8 @@ harness.suite(function()
         harness.make("SpecialMesh", part)
         part:AddTag(utility.ENABLED_VFX_TAG)
         part:SetAttribute("Rate", 5)
+        -- switched off, or its loop reads it as on and the emit leaves it be
+        part:SetAttribute("Enabled", false)
 
         const env = effects.emit(0, part)
 

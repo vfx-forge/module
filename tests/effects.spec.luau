@@ -2291,6 +2291,128 @@ harness.suite(function()
     end)
   end)
 
+  -- owner, 2026-11-28: "emit should probably ignore Enabled - but not on
+  -- particles since that's what people expect to happen (enabled=false)". an
+  -- emit of a looping instance switched on leaves it to its loop
+  harness.describe("an emit of a looping instance switched on", function()
+    -- a mesh model with its Start and End under a folder, tagged as the panel
+    -- leaves one switched on; `enabled` is its Enabled attribute, nil for none
+    local function looper(enabled: boolean?, parent: Instance?): Instance
+      local model = harness.make("Model", parent or harness.make("Folder"))
+      local start = harness.make("Part", model)
+      local goal = harness.make("Part", model)
+
+      start.Name = "Start"
+      goal.Name = "End"
+      model:AddTag(utility.ENABLED_VFX_TAG)
+
+      if enabled ~= nil then
+        model:SetAttribute("Enabled", enabled)
+      end
+
+      return model
+    end
+
+    -- the instances `run` dispatched outside any tick, in order, with nothing
+    -- dispatched for real, since a mesh piece needs Studio
+    local function dispatched(run: () -> ()): { Instance }
+      local seen = {}
+      local dispatch = emitters.dispatch
+
+      emitters.dispatch = function(obj: any, _fx: any, _shared: any, _effect: any, constant: boolean?)
+        if not constant then
+          table.insert(seen, obj)
+        end
+      end
+
+      local ok, err = pcall(run)
+
+      emitters.dispatch = dispatch
+
+      if not ok then
+        error(err, 0)
+      end
+
+      return seen
+    end
+
+    test("is left alone, switched on and tagged, and its emit has already finished", function()
+      local built = fresh()
+      registry.register(mesh)
+
+      local model = looper(true)
+      local env: any
+
+      local seen = dispatched(function()
+        env = effects.emit(0, model)
+      end)
+
+      expect(#seen).toBe(0)
+      expect(model:GetAttribute("Enabled")).toBe(true)
+      expect(model:HasTag(utility.ENABLED_VFX_TAG)).toBe(true)
+      expect(env.Finished:getStatus()).toBe("Resolved")
+
+      built.restore()
+    end)
+
+    test("is left alone tagged with no Enabled written, which its loop reads as on", function()
+      local built = fresh()
+      registry.register(mesh)
+
+      local model = looper(nil)
+      local seen = dispatched(function()
+        effects.emit(0, model)
+      end)
+
+      expect(#seen).toBe(0)
+
+      built.restore()
+    end)
+
+    test("emits as before when switched off, given an EmitDuration, untagged, or nested", function()
+      local built = fresh()
+      registry.register(mesh)
+
+      local off = looper(false)
+      local timed = looper(true)
+      local untagged = looper(true)
+      local nested = looper(true)
+
+      timed:SetAttribute("EmitDuration", 1)
+      untagged:RemoveTag(utility.ENABLED_VFX_TAG)
+
+      local seen = dispatched(function()
+        effects.emit(0, off)
+        effects.emit(0, timed)
+        effects.emit(0, untagged)
+        effects.emitInstance(nested, 0, nil, nil)
+      end)
+
+      expect(seen).toEqual({ off, timed, untagged, nested })
+
+      built.restore()
+    end)
+
+    test("an emit of what holds it plays the rest, the looping mesh left to its loop", function()
+      local built = fresh()
+      registry.register(mesh)
+      registry.register(module("puff", "Configuration", noop) :: any)
+
+      local holder = harness.make("Model", harness.make("Folder"))
+      local puff = harness.make("Configuration", holder)
+      local loop = looper(true, holder)
+
+      local seen = dispatched(function()
+        effects.emit(0, holder)
+      end)
+
+      expect(table.find(seen, puff) ~= nil).toBe(true)
+      expect(table.find(seen, loop)).toBe(nil)
+
+      built.restore()
+    end)
+  end)
+
   harness.describe("a clone of what an author made", function()
     -- the engine's Clone, which answers nil for an instance whose Archivable
     -- is false; lune's clones one anyway. every write is counted
