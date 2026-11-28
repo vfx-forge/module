@@ -695,19 +695,39 @@ harness.suite(function()
         control[{}] = true
       end
 
-      -- an incremental cycle under way while the maps were still held marks
-      -- them for that cycle, so the control can go a cycle ahead of them:
-      -- every cycle is run until both have gone, and a map the memo kept
-      -- would stay through all of them
-      for _ = 1, 5000 do
-        if next(control) == nil and next(asked) == nil then
-          break
+      -- garbage made until `gone` answers true, false if a generous half
+      -- minute passes first
+      const function churn(gone: () -> boolean): boolean
+        const deadline = os.clock() + 30
+
+        while not gone() do
+          if os.clock() > deadline then
+            return false
+          end
+
+          const _ = table.create(100000, 1)
         end
 
-        const _ = table.create(100000, 1)
+        return true
       end
 
-      expect(next(control)).toBe(nil)
+      -- an incremental cycle under way while the maps were still held marks
+      -- them for that cycle, so the control can go a cycle ahead of them. a
+      -- sentinel made once the control has gone is collected only by a cycle
+      -- that began after that, with the maps long unreachable, so every map
+      -- the memo let go has gone by then and one it kept never does
+      expect(churn(function()
+        return next(control) == nil
+      end)).toBe(true)
+
+      const sentinel = setmetatable({}, { __mode = "k" }) :: any
+
+      sentinel[{}] = true
+
+      expect(churn(function()
+        return next(sentinel) == nil
+      end)).toBe(true)
+
       expect(next(asked)).toBe(nil)
     end)
 
