@@ -695,8 +695,12 @@ harness.suite(function()
         control[{}] = true
       end
 
+      -- an incremental cycle under way while the maps were still held marks
+      -- them for that cycle, so the control can go a cycle ahead of them:
+      -- every cycle is run until both have gone, and a map the memo kept
+      -- would stay through all of them
       for _ = 1, 5000 do
-        if next(control) == nil then
+        if next(control) == nil and next(asked) == nil then
           break
         end
 
