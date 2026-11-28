@@ -120,6 +120,41 @@ harness.suite(function()
       expect(near(camera.CFrame, BASE)).toBe(true)
     end)
 
+    -- an engine with no PreAnimation, where the post-render undo is never
+    -- connected: init still starts, and the next frame's undo takes the
+    -- shake off as it did before there was one
+    test("with no PreAnimation the shake starts and the next frame's undo takes it off", function()
+      local afterRender = (RunService :: any).PreAnimation
+      local got: any = {}
+
+      camera_shake.deinit();
+      (RunService :: any).PreAnimation = nil
+
+      local ok, err = pcall(function()
+        start(running)
+
+        local fx = shake(nil, 30)
+        frames(3)
+
+        got.shaken = not near(camera.CFrame, BASE)
+
+        scheduler.compute(0.1)
+
+        got.undone = camera.CFrame == BASE
+
+        finish(fx)
+      end)
+;
+      (RunService :: any).PreAnimation = afterRender
+
+      if not ok then
+        error(err, 0)
+      end
+
+      expect(got.shaken).toBe(true)
+      expect(got.undone).toBe(true)
+    end)
+
     test("deinit puts a running game's camera back to where the shake found it", function()
       start(running)
 
