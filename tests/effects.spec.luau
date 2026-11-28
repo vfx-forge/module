@@ -31,6 +31,7 @@ local mesh = require("@vfx/mesh")
 local bezier = require("@vfx/bezier")
 local Promise = require("@pkg/Promise")
 local lightning = require("@vfx/lightning")
+local forge_lightning = require("@vfx/forge_lightning")
 local controller = require("@vfx/controller")
 
 local RAW_NEW = Promise._new
@@ -2314,10 +2315,17 @@ harness.suite(function()
     end
 
     -- the instances `run` dispatched outside any tick, in order, with nothing
-    -- dispatched for real, since a mesh piece needs Studio
-    local function dispatched(run: () -> ()): { Instance }
+    -- dispatched for real, since a mesh piece needs Studio. every instance
+    -- sits where a loop may run but those in `away`, as a template kept in
+    -- ReplicatedStorage does
+    local function dispatched(run: () -> (), away: { Instance }?): { Instance }
       local seen = {}
       local dispatch = emitters.dispatch
+      local placed = enabled_effects.placed
+
+      enabled_effects.placed = function(obj: Instance)
+        return away == nil or table.find(away, obj) == nil
+      end
 
       emitters.dispatch = function(obj: any, _fx: any, _shared: any, _effect: any, constant: boolean?)
         if not constant then
@@ -2328,6 +2336,7 @@ harness.suite(function()
       local ok, err = pcall(run)
 
       emitters.dispatch = dispatch
+      enabled_effects.placed = placed
 
       if not ok then
         error(err, 0)
@@ -2389,6 +2398,43 @@ harness.suite(function()
       end)
 
       expect(seen).toEqual({ off, timed, untagged, nested })
+
+      built.restore()
+    end)
+
+    -- a template no loop plays, so the emit is the only way it shows
+    test("plays once where no loop may run, tagged and switched on", function()
+      local built = fresh()
+      registry.register(mesh)
+
+      local template = looper(true)
+      local seen = dispatched(function()
+        effects.emit(0, template)
+      end, { template })
+
+      expect(seen).toEqual({ template })
+
+      built.restore()
+    end)
+
+    -- forge_lightning is in the rule (enabled_effects' EMITS_OVER_LOOP is
+    -- empty): an emit of a looping bolt no longer strikes over its loop
+    test("a ForgeLightning looping is left to its loop too", function()
+      local built = fresh()
+      registry.register(forge_lightning)
+
+      local bolt = harness.make("Attachment", harness.make("Part", harness.make("Folder")))
+
+      bolt:AddTag("ForgeLightning")
+      bolt:AddTag(utility.ENABLED_VFX_TAG)
+      bolt:SetAttribute("Enabled", true)
+
+      local seen = dispatched(function()
+        effects.emit(0, bolt)
+      end)
+
+      expect(registry.of(bolt)).toBe(forge_lightning)
+      expect(#seen).toBe(0)
 
       built.restore()
     end)

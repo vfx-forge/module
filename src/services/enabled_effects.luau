@@ -188,14 +188,22 @@ function enabled_effects.moved(obj: Instance, callback: () -> (), destroyed: () 
   return { obj.AncestryChanged:Connect(callback), obj.Destroying:Connect(destroyed) } :: { any }
 end
 
+-- the looping modules whose api emit still plays over a running loop, as
+-- each did before the rule below. forge_lightning never switched its loop
+-- off, so an emit of one struck once more beside it; add
+-- `forge_lightning = true` here to keep that
+local EMITS_OVER_LOOP: { [string]: boolean } = {}
+
 -- whether a plain emit leaves the instance alone, its passive loop playing on
 -- (owner, 2026-11-28: "emit should probably ignore Enabled - but not on
--- particles"): a built-in looping module's instance, tagged or switched on by
--- api.enable, whose Enabled reads true as its loop reads it and that has no
--- EmitDuration window to open. a particle is no looping module, so it emits as
--- it always has; a custom effect's emit is its author's to decide
+-- particles"): a built-in looping module's instance whose loop plays it,
+-- tagged or switched on by api.enable and sitting where a loop may run, whose
+-- Enabled reads true as its loop reads it and that has no EmitDuration window
+-- to open. a template kept where no loop runs plays its emit as before. a
+-- particle is no looping module, so it emits as it always has; a custom
+-- effect's emit is its author's to decide
 function enabled_effects.looping(obj: Instance, module: registry.Module?): boolean
-  if module == nil or not module.constant or registry.isCustom(module) then
+  if module == nil or not module.constant or registry.isCustom(module) or EMITS_OVER_LOOP[module.id] then
     return false
   end
 
@@ -203,7 +211,11 @@ function enabled_effects.looping(obj: Instance, module: registry.Module?): boole
     return false
   end
 
-  return attr.get(obj, "Enabled", true) == true and attr.get(obj, "EmitDuration", 0) <= 0
+  if attr.get(obj, "Enabled", true) ~= true or attr.get(obj, "EmitDuration", 0) > 0 then
+    return false
+  end
+
+  return enabled_effects.placed(obj)
 end
 
 -- the loop taken off an instance that left where it may run; the signal that
