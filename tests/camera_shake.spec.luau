@@ -143,8 +143,7 @@ harness.suite(function()
         got.undone = camera.CFrame == BASE
 
         finish(fx)
-      end)
-;
+      end);
       (RunService :: any).PreAnimation = afterRender
 
       if not ok then
