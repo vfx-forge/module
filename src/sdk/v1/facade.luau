@@ -21,6 +21,8 @@ local scheduler = require("@mod/scheduler")
 local runtime = require("@srv/runtime")
 local containers = require("@srv/containers")
 
+local workers = require("../workers")
+
 local color = require("@mod/color/color")
 
 local Bezier = require("@obj/Bezier")
@@ -1177,11 +1179,17 @@ function v1.parallel(view: any, kernel: ModuleScript, jobs: { any }): { any }
     logger.error(`sdk.parallel takes a list of jobs, got {typeof(jobs)}`)
   end
 
+  if #jobs > workers.MAX then
+    logger.error(`sdk.parallel takes at most {workers.MAX} jobs, one an Actor, got {#jobs}`)
+  end
+
   local host = parallelHost
   local results
 
   if host ~= nil then
     results = host(kernel, jobs)
+  elseif RunService:IsRunning() and RunService:IsClient() then
+    results = workers.run(kernel, jobs, Enum.RunContext.Client)
   else
     local run = require(kernel) :: any
 
