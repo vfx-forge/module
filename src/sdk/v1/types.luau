@@ -199,6 +199,8 @@ export type V1 = {
   context: () -> "edit" | "client" | "server",
   -- the folder every gui the effect makes goes in: StarterGui's in the editor, the local PlayerGui's on a client; refused on the server
   guiRoot: (ctx: Ctx) -> Folder,
+  -- the screen's pixels as RGBA bytes and their size, shared by every capture asked for before one lands; yields
+  capture: (ctx: Ctx) -> (buffer, Vector2),
   -- t of the way from a to b, for any value that blends
   lerp: <T>(a: T, b: T, t: number) -> T,
   -- colors blended the way eyes see them

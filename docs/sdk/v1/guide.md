@@ -158,6 +158,8 @@ A descendant of `ctx.ref` that you `sdk.emit` must also be matched by `component
 
 `sdk.guiRoot(ctx)` answers the one Folder every GUI an effect makes goes in: under StarterGui in Studio's editor and under the local player's PlayerGui on a client. It is not archivable, it is made on first use, and it is refused on the server. See Where created instances go.
 
+`sdk.capture(ctx)` takes a picture of the screen and answers its pixels and size: a buffer of RGBA bytes, four a pixel, row by row from the top left, and the Vector2 size, the viewport's own. It yields until the picture lands, a frame or a few later, so it cannot run inside a step or a tween's callback. Whether GUI shows in the picture is up to the engine, so put up the GUI the picture is for once it has landed. Every capture asked for before one lands shares it, and each gets a buffer of its own. It runs in Studio's editor and on a client, takes no setting in VFX Forge's settings, and is refused on the server. Draw the pixels into an EditableImage of your own to show them; an EditableImage is at most 1024 pixels a side, so scale a bigger picture down as you draw it.
+
 ## Math
 
 `sdk.lerp(a, b, t)` blends any value ForgeVFX blends. `sdk.color` blends colors in Oklab. `sdk.shape.box`, `cylinder`, `sphere` and `disc` answer a random point. `sdk.bezier.new(points)` is a path with `:at(t)`, `:atUniform(u)`, `:length()` and `:tangent(t)`; `:set(points)` moves it, and only the segments that moved are measured again.

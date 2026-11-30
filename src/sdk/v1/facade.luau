@@ -1,6 +1,8 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local AssetService = game:GetService("AssetService")
+local CaptureService = game:GetService("CaptureService")
 
 local mod = require("@mod/mod")
 local knob = require("@mod/knob")
@@ -108,6 +110,10 @@ local annotate: ((message: string) -> string?)? = nil
 
 -- the gui root last made or found, made again once it leaves its parent
 local guiRoot: Instance? = nil
+
+-- the threads waiting on the screen capture in flight, which every capture asked for before it lands shares; nil
+-- while none is
+local capturing: { thread }? = nil
 
 -- what every curve the facade makes is, told apart from any other table by it
 local CURVE = getmetatable(curve.new(1, "linear"))
@@ -986,6 +992,93 @@ function v1.guiRoot(view: any): Instance
   guiRoot = root
 
   return root :: Instance
+end
+
+-- takes the screen once on the runtime's own thread, which holds the rights an effect's sandbox lacks in Studio, and
+-- hands every waiter a copy of the pixels
+local function takeCapture()
+  local handle: scheduler.Handle
+
+  local function landed(pixels: buffer?, size: Vector2?, err: string?)
+    local waiting = capturing or {}
+
+    capturing = nil
+
+    for _, thread in waiting do
+      if coroutine.status(thread) ~= "suspended" then
+        continue
+      end
+
+      if pixels == nil then
+        task.spawn(thread, nil, nil, err)
+        continue
+      end
+
+      local copy = buffer.create(buffer.len(pixels))
+
+      buffer.copy(copy, 0, pixels)
+      task.spawn(thread, copy, size)
+    end
+  end
+
+  local function read(id: string)
+    local ok, image = pcall(AssetService.CreateEditableImageAsync, AssetService, Content.fromUri(id))
+
+    if not ok then
+      landed(nil, nil, tostring(image))
+      return
+    end
+
+    local size = image.Size
+    local pixels = image:ReadPixelsBuffer(Vector2.zero, size)
+
+    image:Destroy()
+    landed(pixels, size)
+  end
+
+  handle = scheduler.add("compute", function()
+    handle:Disconnect()
+
+    local ok, err = pcall(CaptureService.CaptureScreenshot, CaptureService, function(id: string)
+      task.spawn(read, id)
+    end)
+
+    if not ok then
+      landed(nil, nil, tostring(err))
+    end
+  end, 0, nil, true)
+end
+
+function v1.capture(view: any): (buffer, Vector2)
+  local scope = scopeOf(view, "capture")
+
+  yielding("capture")
+
+  if RunService:IsRunning() and not RunService:IsClient() then
+    logger.error("sdk.capture runs in the editor or on a client; check sdk.context() first")
+  end
+
+  local waiting = capturing
+
+  if waiting == nil then
+    waiting = {}
+    capturing = waiting
+    takeCapture()
+  end
+
+  table.insert(waiting :: { thread }, coroutine.running())
+
+  local pixels, size, err = coroutine.yield()
+
+  if scope.state ~= lifetime.RUNNING then
+    error(STOP, 0)
+  end
+
+  if pixels == nil then
+    logger.error(`sdk.capture could not take the screen: {err}`)
+  end
+
+  return pixels, size
 end
 
 function v1.lerp(a: any, b: any, t: number)
