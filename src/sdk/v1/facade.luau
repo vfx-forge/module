@@ -1076,12 +1076,14 @@ local function takeCapture(waiting: { waiter })
           pixels = image:ReadPixelsBuffer(Vector2.zero, full)
         else
           -- shrunk natively, so a caller's Luau never walks the full screen: a 2137 wide capture is 9.5 MB, and
-          -- moving it to Actors cost more than drawing it (measured 2026-11-30)
+          -- moving it to Actors cost more than drawing it. nearest sampling, since bilinear took 20.6 ms of the main
+          -- thread to shrink one to 1024 wide and nearest 3.3 (measured 2026-11-30)
           local small = AssetService:CreateEditableImage({ Size = size })
 
           small:DrawImageTransformed(Vector2.zero, size / full, 0, image, {
             CombineType = Enum.ImageCombineType.Overwrite,
             PivotPoint = Vector2.zero,
+            SamplingMode = Enum.ResamplerMode.Pixelated,
           })
           pixels = small:ReadPixelsBuffer(Vector2.zero, size)
           small:Destroy()
