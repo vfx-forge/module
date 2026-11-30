@@ -258,7 +258,11 @@ function utility.protectParent(scope: { [any]: any }, parent: Instance, home: In
         return
       end
 
-      parent.Parent = where
+      -- under deferred events the guard still hears the ancestry change a Destroy made after its owner let it go,
+      -- and a destroyed instance's Parent is locked, so the write raises there; nothing is left to guard then
+      pcall(function()
+        parent.Parent = where
+      end)
     end)
   )
 end
