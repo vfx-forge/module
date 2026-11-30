@@ -994,15 +994,29 @@ function v1.guiRoot(view: any): Instance
   return root :: Instance
 end
 
+-- seconds a capture may take to land before its waiters are told it failed: one lands in about 0.4 (measured in
+-- Studio 2026-11-30), and one that never does would hold every capture after it
+local CAPTURE_TIMEOUT = 5
+
 -- takes the screen once on the runtime's own thread, which holds the rights an effect's sandbox lacks in Studio, and
--- hands every waiter a copy of the pixels
-local function takeCapture()
-  local handle: scheduler.Handle
+-- hands each of `waiting` a copy of the pixels
+local function takeCapture(waiting: { thread })
+  local done = false
+  local shot: scheduler.Handle
+  local timer: scheduler.Handle
+  local waited = 0
 
   local function landed(pixels: buffer?, size: Vector2?, err: string?)
-    local waiting = capturing or {}
+    if done then
+      return
+    end
 
-    capturing = nil
+    done = true
+    timer:Disconnect()
+
+    if capturing == waiting then
+      capturing = nil
+    end
 
     for _, thread in waiting do
       if coroutine.status(thread) ~= "suspended" then
@@ -1022,6 +1036,10 @@ local function takeCapture()
   end
 
   local function read(id: string)
+    if done then
+      return
+    end
+
     local ok, image = pcall(AssetService.CreateEditableImageAsync, AssetService, Content.fromUri(id))
 
     if not ok then
@@ -1036,8 +1054,8 @@ local function takeCapture()
     landed(pixels, size)
   end
 
-  handle = scheduler.add("compute", function()
-    handle:Disconnect()
+  shot = scheduler.add("compute", function()
+    shot:Disconnect()
 
     local ok, err = pcall(CaptureService.CaptureScreenshot, CaptureService, function(id: string)
       task.spawn(read, id)
@@ -1045,6 +1063,14 @@ local function takeCapture()
 
     if not ok then
       landed(nil, nil, tostring(err))
+    end
+  end, 0, nil, true)
+
+  timer = scheduler.add("compute", function(deltaTime: number)
+    waited += deltaTime
+
+    if waited >= CAPTURE_TIMEOUT then
+      landed(nil, nil, "it never landed")
     end
   end, 0, nil, true)
 end
@@ -1063,7 +1089,7 @@ function v1.capture(view: any): (buffer, Vector2)
   if waiting == nil then
     waiting = {}
     capturing = waiting
-    takeCapture()
+    takeCapture(waiting)
   end
 
   table.insert(waiting :: { thread }, coroutine.running())
