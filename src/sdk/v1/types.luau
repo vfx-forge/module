@@ -199,8 +199,12 @@ export type V1 = {
   context: () -> "edit" | "client" | "server",
   -- the folder every gui the effect makes goes in: StarterGui's in the editor, the local PlayerGui's on a client; refused on the server
   guiRoot: (ctx: Ctx) -> Folder,
-  -- the screen's pixels as RGBA bytes and their size, shared by every capture asked for before one lands; yields
-  capture: (ctx: Ctx) -> (buffer, Vector2),
+  -- the screen's pixels as RGBA bytes and their size, shrunk to `width` when it is wider, shared by every capture
+  -- asked for before one lands; yields
+  capture: (ctx: Ctx, width: number?) -> (buffer, Vector2),
+  -- each job handed to the function `kernel` returns, on threads of their own where the host has them; answers the
+  -- results in the jobs' order. yields
+  parallel: (ctx: Ctx, kernel: ModuleScript, jobs: { any }) -> { any },
   -- t of the way from a to b, for any value that blends
   lerp: <T>(a: T, b: T, t: number) -> T,
   -- colors blended the way eyes see them

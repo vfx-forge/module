@@ -132,6 +132,14 @@ function custom.annotate(fn: ((message: string) -> string?)?)
   end
 end
 
+-- the host that runs sdk.parallel's jobs on its own threads; nil takes it away, and the game never sets one, so there
+-- the jobs run in turn on the effect's thread
+function custom.parallel(fn: ((kernel: ModuleScript, jobs: { any }) -> { any })?)
+  for _, facade in load.VERSIONS do
+    facade.parallel(fn)
+  end
+end
+
 -- every custom effect still playing ended now, letting go of what it held, as
 -- when a host takes from custom effects what they could do when they started
 function custom.kill()

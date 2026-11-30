@@ -108,12 +108,16 @@ local LIVE: { [any]: live } = setmetatable({}, { __mode = "k" }) :: any
 -- a host's sentence for a reported failure, which only the plugin sets
 local annotate: ((message: string) -> string?)? = nil
 
+-- runs a kernel module's jobs on threads of the host's own, which only the plugin sets; without one they run in turn
+-- on the effect's thread
+local parallelHost: ((kernel: ModuleScript, jobs: { any }) -> { any })? = nil
+
 -- the gui root last made or found, made again once it leaves its parent
 local guiRoot: Instance? = nil
 
 -- the threads waiting on the screen capture in flight, which every capture asked for before it lands shares; nil
 -- while none is
-local capturing: { thread }? = nil
+local capturing: { any }? = nil
 
 -- what every curve the facade makes is, told apart from any other table by it
 local CURVE = getmetatable(curve.new(1, "linear"))
@@ -998,15 +1002,18 @@ end
 -- Studio 2026-11-30), and one that never does would hold every capture after it
 local CAPTURE_TIMEOUT = 5
 
+-- one caller waiting on the capture in flight, and the widest picture it takes
+type waiter = { thread: thread, width: number? }
+
 -- takes the screen once on the runtime's own thread, which holds the rights an effect's sandbox lacks in Studio, and
--- hands each of `waiting` a copy of the pixels
-local function takeCapture(waiting: { thread })
+-- hands each of `waiting` the pixels at the width it asked for, each a buffer of its own
+local function takeCapture(waiting: { waiter })
   local done = false
   local shot: scheduler.Handle
   local timer: scheduler.Handle
   local waited = 0
 
-  local function landed(pixels: buffer?, size: Vector2?, err: string?)
+  local function landed(err: string)
     if done then
       return
     end
@@ -1018,20 +1025,10 @@ local function takeCapture(waiting: { thread })
       capturing = nil
     end
 
-    for _, thread in waiting do
-      if coroutine.status(thread) ~= "suspended" then
-        continue
+    for _, entry in waiting do
+      if coroutine.status(entry.thread) == "suspended" then
+        task.spawn(entry.thread, nil, nil, err)
       end
-
-      if pixels == nil then
-        task.spawn(thread, nil, nil, err)
-        continue
-      end
-
-      local copy = buffer.create(buffer.len(pixels))
-
-      buffer.copy(copy, 0, pixels)
-      task.spawn(thread, copy, size)
     end
   end
 
@@ -1043,15 +1040,69 @@ local function takeCapture(waiting: { thread })
     local ok, image = pcall(AssetService.CreateEditableImageAsync, AssetService, Content.fromUri(id))
 
     if not ok then
-      landed(nil, nil, tostring(image))
+      landed(tostring(image))
       return
     end
 
-    local size = image.Size
-    local pixels = image:ReadPixelsBuffer(Vector2.zero, size)
+    if done then
+      image:Destroy()
+      return
+    end
+
+    done = true
+    timer:Disconnect()
+
+    if capturing == waiting then
+      capturing = nil
+    end
+
+    local full = image.Size
+    -- the pixels at each width asked for, and whether a waiter has taken that buffer yet
+    local made: { [number]: { pixels: buffer, size: Vector2, taken: boolean } } = {}
+
+    for _, entry in waiting do
+      if coroutine.status(entry.thread) ~= "suspended" then
+        continue
+      end
+
+      local width = math.min(math.floor(entry.width or full.X), full.X)
+      local found = made[width]
+
+      if found == nil then
+        local size = Vector2.new(width, math.max(math.round(full.Y * width / full.X), 1))
+        local pixels
+
+        if width == full.X then
+          pixels = image:ReadPixelsBuffer(Vector2.zero, full)
+        else
+          -- shrunk natively, so a caller's Luau never walks the full screen: a 2137 wide capture is 9.5 MB, and
+          -- moving it to Actors cost more than drawing it (measured 2026-11-30)
+          local small = AssetService:CreateEditableImage({ Size = size })
+
+          small:DrawImageTransformed(Vector2.zero, size / full, 0, image, {
+            CombineType = Enum.ImageCombineType.Overwrite,
+            PivotPoint = Vector2.zero,
+          })
+          pixels = small:ReadPixelsBuffer(Vector2.zero, size)
+          small:Destroy()
+        end
+
+        found = { pixels = pixels, size = size, taken = false }
+        made[width] = found
+      end
+
+      local mine = found.pixels
+
+      if found.taken then
+        mine = buffer.create(buffer.len(found.pixels))
+        buffer.copy(mine, 0, found.pixels)
+      end
+
+      found.taken = true
+      task.spawn(entry.thread, mine, found.size)
+    end
 
     image:Destroy()
-    landed(pixels, size)
   end
 
   shot = scheduler.add("compute", function()
@@ -1062,7 +1113,7 @@ local function takeCapture(waiting: { thread })
     end)
 
     if not ok then
-      landed(nil, nil, tostring(err))
+      landed(tostring(err))
     end
   end, 0, nil, true)
 
@@ -1070,18 +1121,22 @@ local function takeCapture(waiting: { thread })
     waited += deltaTime
 
     if waited >= CAPTURE_TIMEOUT then
-      landed(nil, nil, "it never landed")
+      landed("it never landed")
     end
   end, 0, nil, true)
 end
 
-function v1.capture(view: any): (buffer, Vector2)
+function v1.capture(view: any, width: number?): (buffer, Vector2)
   local scope = scopeOf(view, "capture")
 
   yielding("capture")
 
   if RunService:IsRunning() and not RunService:IsClient() then
     logger.error("sdk.capture runs in the editor or on a client; check sdk.context() first")
+  end
+
+  if width ~= nil and (type(width) ~= "number" or width < 1) then
+    logger.error(`sdk.capture takes a width of at least 1 pixel, got {width}`)
   end
 
   local waiting = capturing
@@ -1092,7 +1147,7 @@ function v1.capture(view: any): (buffer, Vector2)
     takeCapture(waiting)
   end
 
-  table.insert(waiting :: { thread }, coroutine.running())
+  table.insert(waiting :: { waiter }, { thread = coroutine.running(), width = width })
 
   local pixels, size, err = coroutine.yield()
 
@@ -1105,6 +1160,45 @@ function v1.capture(view: any): (buffer, Vector2)
   end
 
   return pixels, size
+end
+
+function v1.parallel(view: any, kernel: ModuleScript, jobs: { any }): { any }
+  local scope = scopeOf(view, "parallel")
+
+  yielding("parallel")
+
+  if typeof(kernel) ~= "Instance" or not kernel:IsA("ModuleScript") then
+    logger.error(`sdk.parallel takes a ModuleScript, got {typeof(kernel)}`)
+  end
+
+  if type(jobs) ~= "table" then
+    logger.error(`sdk.parallel takes a list of jobs, got {typeof(jobs)}`)
+  end
+
+  local host = parallelHost
+  local results
+
+  if host ~= nil then
+    results = host(kernel, jobs)
+  else
+    local run = require(kernel) :: any
+
+    if type(run) ~= "function" then
+      logger.error(`sdk.parallel's kernel {kernel.Name} must return a function, got {typeof(run)}`)
+    end
+
+    results = table.create(#jobs)
+
+    for i, job in jobs do
+      results[i] = run(job)
+    end
+  end
+
+  if scope.state ~= lifetime.RUNNING then
+    error(STOP, 0)
+  end
+
+  return results
 end
 
 function v1.lerp(a: any, b: any, t: number)
@@ -1224,6 +1318,11 @@ end
 -- the sentence a host adds to every failure it reports, nil for none
 function facade.annotate(fn: ((message: string) -> string?)?)
   annotate = fn
+end
+
+-- the host that runs sdk.parallel's jobs, nil to run them in turn
+function facade.parallel(fn: ((kernel: ModuleScript, jobs: { any }) -> { any })?)
+  parallelHost = fn
 end
 
 -- every custom effect still playing ended as a failure ends one
