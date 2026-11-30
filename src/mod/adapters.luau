@@ -20,6 +20,10 @@ type Flight = {
 
 local adapters = {}
 
+-- how many adapters hold each emitter's time rows, which is what tells an emit at 1 that another emit retimed them.
+-- weak, since an emitter destroyed mid emit takes its count with it
+const RETIMING: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 -- how an adapter makes the instances it adds, replaceable so a spec can stand
 -- one in
 function adapters.create(class: string): any
@@ -62,14 +66,10 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
   local rows: { [string]: lifetime.writer }? = nil
   local retimedBy = 1
 
+  -- only another adapter's rows: a modifier driving one of them is a writer too, and taking the rows over it wrote
+  -- the authored value over every value the modifier drew
   local function held(): boolean
-    for name in TIME_ROWS do
-      if lifetime.writing(obj, "property", name) > 0 then
-        return true
-      end
-    end
-
-    return false
+    return (RETIMING[obj] or 0) > 0
   end
 
   local function apply()
@@ -99,6 +99,13 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
       end
 
       rows = writers
+      RETIMING[obj] = (RETIMING[obj] or 0) + 1
+
+      lifetime.hold(scope, function()
+        const left = (RETIMING[obj] or 1) - 1
+
+        RETIMING[obj] = if left > 0 then left else nil
+      end)
     end
 
     -- from the rows as authored, never from what the last speed left

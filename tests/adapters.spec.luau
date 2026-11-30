@@ -235,6 +235,23 @@ harness.suite(function()
       expect(obj.Lifetime).toEqual(NumberRange.new(1, 2))
     end)
 
+    test("an emit at 1 whose TimeScale moves leaves a row its own modifier drives", function()
+      const emit, fx = effect()
+      const obj = emitter()
+      const driver = lifetime.write(lifetime.effect(emit, 0, nil), obj, "property", "RotSpeed")
+
+      lifetime.set(driver, NumberRange.new(500, 500))
+
+      const setTimeScale = adapters.particle(fx, obj, 0.1)
+
+      setTimeScale(0.5)
+      lifetime.set(driver, NumberRange.new(600, 600))
+
+      expect(obj.RotSpeed).toEqual(NumberRange.new(600, 600))
+
+      done(emit)
+    end)
+
     test("a lone emit at 1 writes no row", function()
       local emit, fx = effect()
       local obj = emitter()
