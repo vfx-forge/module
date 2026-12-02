@@ -31,7 +31,16 @@ function containers.root(): BasePart
   local terrain = workspace.Terrain
 
   if root == nil or root.Parent ~= terrain then
-    root = make(containers.ROOT, terrain)
+    const made = make(containers.ROOT, terrain)
+
+    -- every part under it, whoever made it (a custom effect too), stays out of reach of a click in Studio
+    made.DescendantAdded:Connect(function(added: Instance)
+      if added:IsA("BasePart") and not added.Locked then
+        added.Locked = true
+      end
+    end)
+
+    root = made
     table.clear(byKey)
   end
 
