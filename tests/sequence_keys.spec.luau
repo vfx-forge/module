@@ -1,8 +1,8 @@
-local ease = require("@mod/sequence/ease")
-local keys = require("@mod/sequence/keys")
-local harness = require("@tests/harness")
-local test, expect = harness.test, harness.expect
-local CFrame = harness.datatypes.CFrame
+const ease = require("@mod/sequence/ease")
+const keys = require("@mod/sequence/keys")
+const harness = require("@tests/harness")
+const test, expect = harness.test, harness.expect
+const CFrame = harness.datatypes.CFrame
 
 const STYLES = {
   "Linear",
@@ -20,11 +20,11 @@ const STYLES = {
 
 const DIRECTIONS = { "In", "Out", "InOut" }
 
-local function near(a: number, b: number): boolean
+const function near(a: number, b: number): boolean
   return math.abs(a - b) < 1e-4
 end
 
-local function key(frame: number, x: number, style: string, direction: string): keys.key
+const function key(frame: number, x: number, style: string, direction: string): keys.key
   return { frame = frame, value = CFrame.new(x, 0, 0), style = style, direction = direction }
 end
 
@@ -74,13 +74,30 @@ harness.suite(function()
       end
     end)
 
+    test("matches engine values inside the range", function()
+      expect(near(ease.value("Back", "InOut", 0.25), -0.043849)).toBe(true)
+      expect(near(ease.value("Back", "InOut", 0.75), 1.043849)).toBe(true)
+      expect(near(ease.value("Elastic", "In", 0.5), -0.022097)).toBe(true)
+      expect(near(ease.value("Elastic", "In", 0.75), 0.067650)).toBe(true)
+      expect(near(ease.value("Elastic", "InOut", 0.25), -0.011049)).toBe(true)
+      expect(near(ease.value("Elastic", "InOut", 0.75), 1.011049)).toBe(true)
+      expect(near(ease.value("Bounce", "In", 0.25), 0.027344)).toBe(true)
+      expect(near(ease.value("Bounce", "In", 0.75), 0.527344)).toBe(true)
+      expect(near(ease.value("Bounce", "InOut", 0.25), 0.117188)).toBe(true)
+      expect(near(ease.value("Bounce", "InOut", 0.75), 0.882812)).toBe(true)
+      expect(near(ease.value("Circular", "In", 0.5), 0.133975)).toBe(true)
+      expect(near(ease.value("Circular", "Out", 0.5), 0.866025)).toBe(true)
+      expect(near(ease.value("Exponential", "In", 0.5), 0.03125)).toBe(true)
+      expect(near(ease.value("Exponential", "Out", 0.5), 0.96875)).toBe(true)
+    end)
+
     test("known curve values", function()
       expect(near(ease.value("Quad", "Out", 0.5), 0.75)).toBe(true)
       expect(near(ease.value("Cubic", "InOut", 0.25), 0.0625)).toBe(true)
       expect(near(ease.value("Sine", "InOut", 0.5), 0.5)).toBe(true)
       expect(near(ease.value("Back", "In", 0.5), -0.0876975)).toBe(true)
       expect(near(ease.value("Bounce", "Out", 0.5), 0.765625)).toBe(true)
-      expect(near(ease.value("Elastic", "Out", 0.5), 1.0156250)).toBe(true)
+      expect(near(ease.value("Elastic", "Out", 0.5), 1.022097)).toBe(true)
       expect(ease.value("Constant", "In", 0.99)).toBe(0)
       expect(ease.value("Constant", "In", 1)).toBe(1)
     end)

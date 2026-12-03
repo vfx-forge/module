@@ -1,10 +1,7 @@
-local ease = {}
+const ease = {}
 
-local PI = math.pi
-local BACK = 1.70158
-local BACK_IN_OUT = BACK * 1.525
-local ELASTIC = 0.3
-local ELASTIC_IN_OUT = 0.45
+const PI = math.pi
+const BACK = 1.70158
 
 const function bounceOut(alpha: number): number
   if alpha < 1 / 2.75 then
@@ -26,30 +23,6 @@ const function bounceOut(alpha: number): number
   const shifted = alpha - 2.625 / 2.75
 
   return 7.5625 * shifted * shifted + 0.984375
-end
-
-const function elasticIn(alpha: number, period: number): number
-  if alpha <= 0 then
-    return 0
-  end
-
-  if alpha >= 1 then
-    return 1
-  end
-
-  return -(2 ^ (10 * (alpha - 1))) * math.sin((alpha - 1 - period / 4) * 2 * PI / period)
-end
-
-const function elasticOut(alpha: number, period: number): number
-  if alpha <= 0 then
-    return 0
-  end
-
-  if alpha >= 1 then
-    return 1
-  end
-
-  return 2 ^ (-10 * alpha) * math.sin((alpha - period / 4) * 2 * PI / period) + 1
 end
 
 -- each style's In curve; Out and InOut are built from it where the style is symmetric
@@ -87,38 +60,6 @@ const IN = {
     return 1 - bounceOut(1 - alpha)
   end,
   Elastic = function(alpha: number)
-    return elasticIn(alpha, ELASTIC)
-  end,
-}
-
-const function out(style: string, alpha: number): number
-  if style == "Elastic" then
-    return elasticOut(alpha, ELASTIC)
-  end
-
-  if style == "Bounce" then
-    return bounceOut(alpha)
-  end
-
-  return 1 - IN[style](1 - alpha)
-end
-
-const function inOut(style: string, alpha: number): number
-  if style == "Back" then
-    const overshoot = BACK_IN_OUT
-
-    if alpha < 0.5 then
-      const doubled = 2 * alpha
-
-      return doubled * doubled * ((overshoot + 1) * doubled - overshoot) / 2
-    end
-
-    const doubled = 2 * alpha - 2
-
-    return (doubled * doubled * ((overshoot + 1) * doubled + overshoot) + 2) / 2
-  end
-
-  if style == "Elastic" then
     if alpha <= 0 then
       return 0
     end
@@ -127,15 +68,19 @@ const function inOut(style: string, alpha: number): number
       return 1
     end
 
-    const turn = (2 * alpha - 1 - ELASTIC_IN_OUT / 4) * 2 * PI / ELASTIC_IN_OUT
+    return 2 ^ (10 * alpha - 10) * math.sin(6.5 * PI * alpha)
+  end,
+}
 
-    if alpha < 0.5 then
-      return -0.5 * 2 ^ (20 * alpha - 10) * math.sin(turn)
-    end
-
-    return 0.5 * 2 ^ (-20 * alpha + 10) * math.sin(turn) + 1
+const function out(style: string, alpha: number): number
+  if style == "Bounce" then
+    return bounceOut(alpha)
   end
 
+  return 1 - IN[style](1 - alpha)
+end
+
+const function inOut(style: string, alpha: number): number
   if alpha < 0.5 then
     return IN[style](2 * alpha) / 2
   end

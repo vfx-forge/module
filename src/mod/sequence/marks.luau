@@ -1,4 +1,4 @@
-local marks = {}
+const marks = {}
 
 function marks.crossed(frames: { number }, from: number, to: number, first: boolean): { number }
   const hit = {}

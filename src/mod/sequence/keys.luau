@@ -1,4 +1,4 @@
-local ease = require("@mod/sequence/ease")
+const ease = require("@mod/sequence/ease")
 
 export type key = {
   frame: number,
@@ -7,7 +7,7 @@ export type key = {
   direction: string,
 }
 
-local keys = {}
+const keys = {}
 
 function keys.at(list: { key }, frame: number): CFrame?
   const first = list[1]

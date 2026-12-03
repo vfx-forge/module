@@ -1,6 +1,6 @@
-local harness = require("@tests/harness")
-local marks = require("@mod/sequence/marks")
-local test, expect = harness.test, harness.expect
+const harness = require("@tests/harness")
+const marks = require("@mod/sequence/marks")
+const test, expect = harness.test, harness.expect
 
 harness.suite(function()
   harness.describe("sequence marks", function()
