@@ -156,6 +156,10 @@ export type WriteHook = {
 -- effect never releases
 local LOCKS = setmetatable({} :: { [Instance]: boolean }, { __mode = "k" })
 
+-- the scale a held model stood at before its holder wrote one, for as long as
+-- that holder holds it, weak keyed like LOCKS
+local RESTS = setmetatable({} :: { [Instance]: number }, { __mode = "k" })
+
 -- waiters woken but not resumed yet, held back while a clear is in progress
 local wakes: { thread } = {}
 local clearing = 0
@@ -340,6 +344,24 @@ end
 
 function lifetime.isLocked(ref: Instance): boolean
   return LOCKS[ref] == true
+end
+
+-- records the scale a model rests at while `fx` scales it, which an effect
+-- inside it reads its own lengths against: a spin's first ScaleTo runs before
+-- the effects under it are read
+function lifetime.rest(fx: effect, ref: Instance, scale: number)
+  RESTS[ref] = scale
+
+  lifetime.hold(fx, function()
+    if RESTS[ref] == scale then
+      RESTS[ref] = nil
+    end
+  end)
+end
+
+-- the scale a model rests at while something scales it, nil while nothing does
+function lifetime.restOf(ref: Instance): number?
+  return RESTS[ref]
 end
 
 -- each list is emptied from the back and every entry taken out before it runs,

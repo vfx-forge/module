@@ -47,6 +47,8 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   local originalPivot = ref:GetPivot()
   local originalScale = ref:GetScale()
 
+  lifetime.rest(scope, ref, originalScale)
+
   -- the spin ends once both the scale and the rotation have, since a fast
   -- rotation would otherwise release the scale partway
   const ended = lifetime.join(scope)

@@ -35,6 +35,26 @@ const function grownBy(cf: CFrame, by: number): CFrame
   return if by == 1 then cf else CFrame.new(cf.Position * by) * (cf - cf.Position)
 end
 
+-- the scale a model's lanes were authored at, `now` being what it reads: its
+-- scale at rest, which a spin scaling it or a model above it may have left
+-- before the beam was read
+const function restingScale(model: Model, now: number): number
+  local scale = now
+  local at: Instance? = model
+
+  while at ~= nil do
+    const rest = if at:IsA("Model") then lifetime.restOf(at) else nil
+
+    if rest ~= nil then
+      scale *= rest / (at :: Model):GetScale()
+    end
+
+    at = at.Parent
+  end
+
+  return scale
+end
+
 -- the attachments each end of a stretched beam sits in, innermost first, and
 -- its own offset in the innermost
 type Nests = { chain0: { Attachment }, chain1: { Attachment }, offset0: CFrame, offset1: CFrame }
@@ -168,6 +188,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   -- the model whose scale the rows were read at, before any delay
   const model = ref:FindFirstAncestorOfClass("Model") :: Model?
   const scaledFrom = if model ~= nil then model:GetScale() else nil
+  const restedAt = if model ~= nil then restingScale(model, scaledFrom :: number) else nil
 
   lifetime.wait(scope, attrs.EmitDelay)
 
@@ -309,21 +330,34 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
     setLengthScale(lengthScaleStart)
   end
 
-  -- each length as its row last gave it, before the model's growth
+  -- each length as its row last gave it, before the model's growth, and the
+  -- model's scale it was given at: a lane's at the model's rest, since the
+  -- engine scales only the beam's own property, and the property's where the
+  -- model stood as it was read. a spin's first ScaleTo runs before the read,
+  -- so a lane's width over a Scale rising from 0.001 grew by a thousand
   const lengths: { [string]: number } = {}
-  local grown = 1
+  const bases: { [string]: number } = {}
+  local scaledNow = scaledFrom
 
-  const function lengthOf(name: string)
+  const function grownOf(name: string): number
+    const base = bases[name]
+
+    return if base ~= nil and scaledNow ~= nil then scaledNow / base else 1
+  end
+
+  const function lengthOf(name: string, track: reader.Track)
+    bases[name] = if track.has("start") then restedAt else scaledFrom
+
     return function(v: number)
       lengths[name] = v;
-      (obj :: any)[name] = v * grown
+      (obj :: any)[name] = v * grownOf(name)
     end
   end
 
-  tween.drive(scope, width0, lengthOf("Width0"))
-  tween.drive(scope, width1, lengthOf("Width1"))
-  tween.drive(scope, curve0, lengthOf("CurveSize0"))
-  tween.drive(scope, curve1, lengthOf("CurveSize1"))
+  tween.drive(scope, width0, lengthOf("Width0", width0))
+  tween.drive(scope, width1, lengthOf("Width1", width1))
+  tween.drive(scope, curve0, lengthOf("CurveSize0", curve0))
+  tween.drive(scope, curve1, lengthOf("CurveSize1", curve1))
 
   -- Model:ScaleTo, which a Model effect's Scale row calls every frame, grows
   -- the attachments and the beam in the model but never this copy, which
@@ -336,13 +370,13 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   if model ~= nil or nests ~= nil then
     lifetime.step(scope, function()
       if model ~= nil and scaledFrom ~= nil then
-        const now = model:GetScale() / scaledFrom
+        const now = model:GetScale()
 
-        if now ~= grown then
-          grown = now
+        if now ~= scaledNow then
+          scaledNow = now
 
           for name, v in lengths do
-            (obj :: any)[name] = v * grown
+            (obj :: any)[name] = v * grownOf(name)
           end
         end
       end

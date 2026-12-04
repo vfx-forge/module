@@ -17,7 +17,8 @@ frame.configure(harness.fakeEncoding, harness.fakeCompression)
 -- lune's Model has no pivot or scale of its own. as measured in Studio, a
 -- model's scale counts every model above it (an inner model at 0.5 under an
 -- outer one scaled to 3 reads 1.5), and ScaleTo moves the attachments in its
--- parts with it. SCALE holds each model's own share
+-- parts with it and grows its beams' widths and curves. SCALE holds each
+-- model's own share
 const SCALE: { [Instance]: number } = {}
 const PIVOT: { [Instance]: CFrame } = {}
 
@@ -50,6 +51,13 @@ roblox.implementMethod("Model", "ScaleTo", function(m: Instance, s: number)
       const att = inst :: Attachment
       const at = att.CFrame
       att.CFrame = CFrame.new(at.Position * (s / was)) * (at - at.Position)
+    elseif inst:IsA("Beam") then
+      const beam = inst :: Beam
+
+      beam.Width0 *= s / was
+      beam.Width1 *= s / was
+      beam.CurveSize0 *= s / was
+      beam.CurveSize1 *= s / was
     end
   end
 end)
@@ -849,6 +857,70 @@ harness.suite(function()
 
       return out
     end
+
+    -- the spin's first ScaleTo runs before the beam is read, so the beam read
+    -- the model at 0.001 and grew a lane's width, which the engine never
+    -- scaled, by the model's scale over that: a thousandfold by the end
+    test("a lane's width grows with the model from its rest, a Scale rising from 0.001 too", function()
+      const m = model({ SpinDuration = 2 }, { Scale = { start = { tween(0.001, 1.64) } } })
+      const part = m:FindFirstChildOfClass("Part") :: Part
+      const beam = harness.make("Beam", part) :: Beam
+      const a0 = harness.make("Attachment", part) :: Attachment
+      const a1 = harness.make("Attachment", part) :: Attachment
+
+      a0.CFrame = CFrame.new(-4, 0, 0)
+      a1.CFrame = CFrame.new(4, 0, 0)
+
+      beam.Attachment0 = a0
+      beam.Attachment1 = a1
+      beam.Width0 = 3
+      beam.Width1 = 0.5
+      beam.CurveSize0 = 2
+      beam:SetAttribute("EffectDuration", NumberRange.new(3, 3))
+      beam:AddTag("ForgeModifiers")
+      beam:SetAttribute("ForgePropMods_Width0", framed({ start = { tween(0.5, 1, { duration = 1 }) } }))
+
+      const beam_effect = require("@vfx/beam")
+      const watched = table.clone(beam_effect) :: any
+      local seen: any = nil
+
+      watched.emit = function(ctx: any, attrs: any, props: any)
+        seen = ctx
+
+        return (beam_effect :: any).emit(ctx, attrs, props)
+      end
+
+      registry.register(watched)
+      SCALE[m] = nil
+
+      const env = effects.emit(0, m)
+      const drawn = {}
+
+      for i = 1, math.round(2.5 / FRAME) do
+        scheduler.frame(FRAME)
+
+        if i == 32 or i == math.round(2.5 / FRAME) then
+          const copy = seen.obj :: Beam
+
+          table.insert(
+            drawn,
+            { scale = SCALE[m], width0 = copy.Width0, width1 = copy.Width1, curve0 = copy.CurveSize0 }
+          )
+        end
+      end
+
+      env:Clear()
+      effects.deinit()
+
+      -- halfway up, the lane at its end
+      near(drawn[1].width0, drawn[1].scale, "Width0 halfway")
+      near(drawn[1].width1, 0.5 * drawn[1].scale, "Width1 halfway")
+
+      near(drawn[2].scale, 1.64, "the model's scale")
+      near(drawn[2].width0, 1.64, "Width0")
+      near(drawn[2].width1, 0.82, "Width1")
+      near(drawn[2].curve0, 3.28, "CurveSize0")
+    end)
 
     test("its copy keeps its curves and widths in step with the model's scale", function()
       const drawn = grown()
