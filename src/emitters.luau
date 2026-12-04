@@ -155,6 +155,10 @@ export type DriveOpts = {
   -- the copy go back to the pool, so no write lands on a copy another effect
   -- has taken since
   owner: any?,
+
+  -- how long the driver waits before its first value: the EmitDelay of the
+  -- effect whose emit it starts with, which only begins once that delay is out
+  delay: number?,
 }
 
 -- an effect gives its pool takes back among its cleanups and a plain holder
@@ -233,6 +237,12 @@ local function drive(
   lifetime.run(fx, function(driver)
     local failures = 0
     local wall = 0
+
+    -- nothing is written until the emit happens, so the target holds what it
+    -- held through the delay and the lane starts at its own start
+    if opts ~= nil and opts.delay ~= nil then
+      lifetime.wait(driver, opts.delay)
+    end
 
     if opts ~= nil and opts.ended ~= nil then
       lifetime.hold(driver, opts.ended)
@@ -432,8 +442,9 @@ end
 -- queues on those: true for every property, or the set it names. `map` is the
 -- attributes a reader already read off the instance, so one with a module is
 -- read once rather than once more here. `from` is the instance the queues are
--- stored on when `obj` is a copy an effect plays on, and `owner` the holder of
--- that copy (DriveOpts.owner)
+-- stored on when `obj` is a copy an effect plays on, `owner` the holder of
+-- that copy (DriveOpts.owner), and `delay` the effect's EmitDelay when the
+-- queues start before the emit does (DriveOpts.delay)
 function emitters.applyMods(
   obj: Instance,
   scope: types.scope,
@@ -442,10 +453,11 @@ function emitters.applyMods(
   reflected: registry.Reflected?,
   map: { [string]: any }?,
   from: Instance?,
-  owner: any?
+  owner: any?,
+  delay: number?
 )
   const stored = from or obj
-  const opts = if owner ~= nil then { owner = owner } else nil
+  const opts = if owner ~= nil or delay ~= nil then { owner = owner, delay = delay } else nil
 
   for key in (if map ~= nil then map else attr.map(stored)) do
     local source: string? = nil
@@ -660,7 +672,8 @@ function emitters.legacy_child(obj: RayValue, scope: types.scope)
 end
 
 -- picks the emitter for an instance and calls it, after the randomizer
--- children under it have drawn and the queues on it have started. a driver is
+-- children under it have drawn and the queues on it have started, each to
+-- write nothing until the effect's EmitDelay is out. a driver is
 -- an effect of the same emit, so nothing here has to wait for it: the emit
 -- stays open until the last driver ends.
 --
@@ -746,6 +759,8 @@ function emitters.dispatch(
         copies = copies(obj)
       end
 
+      -- a copy is handed over by its module once its EmitDelay is out, but
+      -- the instance's own queues start here, ahead of the module's wait
       if copies then
         ctx.copied = function(copy: Instance, holder: any)
           if copy == obj then
@@ -755,7 +770,9 @@ function emitters.dispatch(
           end
         end
       else
-        emitters.applyMods(obj, scope, ctx.duration :: number, owned, reflected, map)
+        const delay = if typeof(attrs.EmitDelay) == "number" and attrs.EmitDelay > 0 then attrs.EmitDelay else nil
+
+        emitters.applyMods(obj, scope, ctx.duration :: number, owned, reflected, map, nil, nil, delay)
       end
     end
 

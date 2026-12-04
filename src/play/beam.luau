@@ -99,12 +99,9 @@ local function prepare(ctx: reader.Ctx, attrs: any): (Beam?, Nests?)
   end
 
   -- the reader has already run by here, so the clone is for what this effect
-  -- reads of its own below and for the plans that will read from it
+  -- reads of its own below and for the plans that will read from it. its
+  -- queues are handed over once the EmitDelay is out (play.emit)
   ctx.obj = clone
-
-  if ctx.copied then
-    ctx.copied(clone, scope)
-  end
 
   return clone, nests
 end
@@ -173,6 +170,10 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   const scaledFrom = if model ~= nil then model:GetScale() else nil
 
   lifetime.wait(scope, attrs.EmitDelay)
+
+  if ctx.copied then
+    ctx.copied(obj, scope)
+  end
 
   obj.Enabled = true
 

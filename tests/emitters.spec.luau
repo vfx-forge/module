@@ -704,6 +704,53 @@ harness.suite(function()
       end
     end)
 
+    test("a panel queue starts with the emit after the effect's EmitDelay, in time with the module's tween", function()
+      const steps: { number } = {}
+      const piece = module("piece", "Part", {
+        attributes = { EmitDelay = knob(0) },
+        emit = function(ctx: any, attrs: any)
+          lifetime.wait(ctx.scope, attrs.EmitDelay)
+          tween.wait(ctx.scope, curve.new(1, "linear"), function(alpha: number)
+            table.insert(steps, alpha)
+          end)
+        end,
+      })
+
+      registry.clear()
+      registry.configure({ query = harness.query })
+      registry.register(piece)
+      harness.reset()
+
+      const part = harness.make("Part")
+
+      part.Transparency = 0.9
+      part:SetAttribute("EmitDelay", 0.5)
+
+      framed(part, "property", "Transparency", {
+        { kind = "tween", chain = false, duration = 1, start = value.lit(0), finish = value.lit(1) },
+      })
+
+      dispatchOn(part)
+
+      -- the delay leaves the authored value alone
+      while #steps == 0 do
+        expect(near(part.Transparency, 0.9)).toBe(true)
+
+        harness.render(1 / 60)
+      end
+
+      -- the module emitted on the frame the delay ran out, and the lane plays
+      -- with its tween from there to the end
+      while steps[#steps] < 1 do
+        expect(math.abs(part.Transparency - steps[#steps]) < 1e-5).toBe(true)
+
+        harness.render(1 / 60)
+      end
+
+      expect(#steps).toBe(61)
+      expect(math.abs(part.Transparency - 1) < 1e-5).toBe(true)
+    end)
+
     test("a lane shorter than a frame shows its value for a frame before it puts the property back", function()
       registry.clear()
       registry.configure({ query = harness.query })

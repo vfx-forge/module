@@ -101,8 +101,10 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
   -- a count the reader could not make a number of, text that spells none,
   -- emits nothing rather than throwing on the compare
   if type(count) ~= "number" or (count <= 0 and duration <= 0) then
-    -- what it emits nothing from still has its queues driven
+    -- what it emits nothing from still has its queues driven, from when it
+    -- would have emitted
     if ctx.copied then
+      lifetime.wait(scope, attrs.EmitDelay)
       ctx.copied(ref, scope)
     end
 
@@ -116,10 +118,6 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
   end
 
   ctx.obj = obj
-
-  if ctx.copied then
-    ctx.copied(obj, scope)
-  end
 
   -- one switched on to emit by itself (enabled_effects.emitsOver) takes the
   -- burst of the api's own emit over that and stays on, played where it is;
@@ -154,6 +152,11 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
   local emitted = false
 
   lifetime.wait(scope, attrs.EmitDelay)
+
+  -- its queues start with the emit, not ahead of the delay
+  if ctx.copied then
+    ctx.copied(obj, scope)
+  end
 
   if useDuration then
     lifetime.set(enabled, true)

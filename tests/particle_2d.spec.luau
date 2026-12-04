@@ -125,6 +125,24 @@ harness.suite(function()
       lifetime.clear(emit)
     end)
 
+    test("hands its rows to the dispatcher with its burst, once its EmitDelay is out", function()
+      local obj = emitter(frame("GuiObject"))
+      local copied = {}
+      local emit = play(obj, { EmitCount = 12, EmitDelay = 0.5 }, copied)
+
+      harness.render(0.25)
+
+      expect(obj.emitted).toEqual({})
+      expect(copied).toEqual({})
+
+      harness.render(0.25)
+
+      expect(obj.emitted).toEqual({ 12 })
+      expect(copied).toEqual({ obj })
+
+      lifetime.clear(emit)
+    end)
+
     test("under no GuiObject it emits nothing and drives none of its rows", function()
       local obj = emitter(frame("Folder"))
       local copied = {}
