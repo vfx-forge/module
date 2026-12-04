@@ -685,6 +685,22 @@ function utility.rescaleQueues(obj: Instance, edit: (lanes: { [string]: { any } 
   end
 end
 
+-- takes the ConstantVFX tag off an instance whose loop is switched off. the
+-- tag meant two things in v2, a loop and, on a module that `tagWindows` (the
+-- legacy mesh), an EmitDuration run as a window; it now means only the loop,
+-- so such an instance keeps the window it had as its Windowed row
+function utility.untag(obj: Instance, module: any?)
+  if not obj:HasTag(utility.ENABLED_VFX_TAG) then
+    return
+  end
+
+  if module ~= nil and module.tagWindows == true then
+    attr.set(obj, "Windowed", true)
+  end
+
+  obj:RemoveTag(utility.ENABLED_VFX_TAG)
+end
+
 function utility.scaleAttachmentDistance(a0: Attachment?, a1: Attachment?, factor: number)
   if not a0 or not a1 then
     return

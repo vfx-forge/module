@@ -2252,6 +2252,7 @@ harness.suite(function()
       end)
 
       expect(model:HasTag(utility.ENABLED_VFX_TAG)).toBe(false)
+      expect(model:GetAttribute("Windowed")).toBe(true)
       expect(seen).toEqual({ true, true, true })
     end)
 
@@ -2260,6 +2261,46 @@ harness.suite(function()
 
       expect(model:GetAttribute("Enabled")).toBe(false)
       expect(seen).toEqual({ true, true, true })
+    end)
+
+    -- a model as a v2 place holds it: switched off, tagged only where the
+    -- artist pressed Add Enabled Tag there, and never switched in v3. one v2
+    -- left untagged emitted its pieces once whatever EmitDuration it stored,
+    -- and ran as a stream of them under v3 until the tag was read again
+    local function v2Mesh(tagged: boolean)
+      return function()
+        local model = harness.make("Model", harness.make("Folder"))
+        local start = harness.make("Part", model)
+        local goal = harness.make("Part", model)
+
+        start.Name = "Start"
+        goal.Name = "End"
+        model:SetAttribute("Enabled", false)
+
+        if tagged then
+          model:AddTag(utility.ENABLED_VFX_TAG)
+        end
+
+        return model
+      end
+    end
+
+    test("a mesh v2 left untagged emits once, as v2 ignored its EmitDuration", function()
+      local model, seen = untagged(mesh, v2Mesh(false), function(inst: Instance)
+        inst:SetAttribute("EmitDuration", 3)
+      end)
+
+      expect(seen).toEqual({})
+      expect(model:GetAttribute("Windowed")).toBe(nil)
+    end)
+
+    test("a mesh v2 left tagged and switched off runs its EmitDuration window", function()
+      local model, seen = untagged(mesh, v2Mesh(true), function(inst: Instance)
+        inst:SetAttribute("EmitDuration", 3)
+      end)
+
+      expect(seen).toEqual({ true, true, true })
+      expect(model:HasTag(utility.ENABLED_VFX_TAG)).toBe(true)
     end)
 
     -- a bolt as its emit needs it to reach the window: under a part, with its

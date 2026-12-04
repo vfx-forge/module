@@ -197,6 +197,14 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     return
   end
 
+  -- an EmitDuration runs as a window only on a model v2 ran one on, one
+  -- tagged, or one that lost its tag to a switch since and keeps the window
+  -- as its Windowed row. an untagged model v2 left storing one emitted its
+  -- pieces once there, as it does here
+  const windowed = attrs.EmitDuration > 0
+    and not ctx.constant
+    and (attrs.Windowed == true or ref:HasTag(utility.ENABLED_VFX_TAG))
+
   -- an emit of an enabled model switches it off; the tick's own emits leave
   -- it as it is. the api's emit of one its loop plays never gets here
   -- (enabled_effects.looping): this is a window's, a nested one's, or one no
@@ -207,11 +215,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
   lifetime.wait(scope, attrs.EmitDelay)
 
-  -- every EmitDuration runs as a window, tagged or not. v2 asked for
-  -- ConstantVFX here, but its tag was a switch of its own; the tag now follows
-  -- Enabled and leaves every model switched off in edit mode, so v2's check
-  -- would emit each of them once
-  if attrs.EmitDuration > 0 and not ctx.constant then
+  if windowed then
     enabled_effects.window(ctx, mesh, attrs.EmitDuration, attrs.Speed)
     return
   end

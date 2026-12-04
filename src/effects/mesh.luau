@@ -105,6 +105,10 @@ mesh.classifier = "Model:has(> BasePart#Start):has(> BasePart#End)"
 mesh.components = "Instance"
 mesh.constant = true
 
+-- runs its EmitDuration as a window only while tagged or Windowed, as v2 ran
+-- it only while tagged (utility.untag)
+mesh.tagWindows = true
+
 mesh.attributes = {
   EmitCount = knob(1):min(0):label("Count"):hint("The amount of effects to emit."),
   EmitDelay = knob(0):min(0):unit("seconds"):ranged():label("Delay"):hint("Seconds before the effect starts emitting."),
@@ -198,6 +202,8 @@ mesh.attributes = {
     :hint("Part transparency over the piece's duration."),
   -- the key of the Frames folder the model plays, which the plugin writes
   FrameSet = knob(""):hidden(always),
+  -- the window an untagged model keeps from the tag it lost (utility.untag)
+  Windowed = knob(false):hidden(always),
   FlipbookChangeDuration = knob(function(ctx)
       return ctx.duration
     end)

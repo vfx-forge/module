@@ -410,7 +410,7 @@ function enabled_effects.switch(obj: Instance, enabled: boolean)
 
   if not enabled then
     if not RunService:IsRunning() then
-      obj:RemoveTag(utility.ENABLED_VFX_TAG)
+      utility.untag(obj, module)
       enabled_effects.remove(obj)
     elseif not obj:HasTag(utility.ENABLED_VFX_TAG) then
       enabled_effects.remove(obj)

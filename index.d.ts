@@ -305,7 +305,9 @@ export function enable(obj: Instance): void;
  * when the instance's attributes are cached.
  * A lightning, bezier or mesh instance stops emitting at its Rate. An emit
  * with an EmitDuration still running keeps going. In Studio edit mode the
- * ConstantVFX tag is removed; in a running game it stays.
+ * ConstantVFX tag is removed, and a legacy mesh that wore it is marked
+ * "Windowed" so a later emit still runs its EmitDuration; in a running game
+ * the tag stays.
  * @param obj The instance to disable (propagates to descendants)
  */
 export function disable(obj: Instance): void;
