@@ -3,6 +3,8 @@ local RunService = game:GetService("RunService")
 local clock = require("@mod/clock")
 local logger = require("@mod/logger")
 
+local GoodSignal = require("@pkg/GoodSignal")
+
 local COMPUTE = { "undo", "wait", "compute" }
 local LATE = { "shake", "screen", "follow", "emit" }
 
@@ -20,17 +22,46 @@ export type Handle = {
   Disconnect: (self: Handle) -> (),
 }
 
+type Slot = {
+  depths: { number },
+  buckets: { [number]: { Step } },
+}
+
+type Slots = { [string]: Slot }
+
 type Step = Handle & {
   run: (deltaTime: number) -> (),
   owner: any,
   clock: clock.Clock,
   survives: boolean,
   warned: boolean,
+
+  -- where it was added, and the slots it lives in: the global ones or a
+  -- reel's. a step adopted into a reel is moved there, and the list it left
+  -- drops it on its next pass
+  phase: Phase,
+  depth: number,
+  home: Slots,
 }
 
-type Slot = {
-  depths: { number },
-  buckets: { [number]: { Step } },
+-- a frame loop of its own that its caller steps by hand, outside the global
+-- frame: every step on its clock, or owned by an effect under it, runs only in
+-- its frames, so a sequencer can run an emit forward to any time at once
+export type Reel = {
+  clock: clock.Clock,
+
+  -- the seconds its frames have stepped so far
+  now: number,
+
+  -- whether its caller plays it in real time, as opposed to running it to a
+  -- frame it scrubbed to; what the engine times for itself stands still while
+  -- it is not
+  live: boolean,
+  liveChanged: GoodSignal.Signal<boolean>,
+
+  frame: (deltaTime: number) -> (),
+  setLive: (live: boolean) -> (),
+  destroy: () -> (),
 }
 
 local function disconnect(self: Handle)
@@ -50,6 +81,31 @@ local function insertDepth(depths: { number }, depth: number)
   table.insert(depths, at, depth)
 end
 
+local function slotsOf(): Slots
+  local made: Slots = {}
+
+  for _, phases in { COMPUTE, LATE } do
+    for _, phase in phases do
+      made[phase] = { depths = {}, buckets = {} }
+    end
+  end
+
+  return made
+end
+
+local function insertStep(home: Slots, step: Step)
+  local slot = home[step.phase]
+  local list = slot.buckets[step.depth]
+
+  if list == nil then
+    list = {}
+    slot.buckets[step.depth] = list
+    insertDepth(slot.depths, step.depth)
+  end
+
+  table.insert(list, step)
+end
+
 local scheduler = {}
 
 -- told about the owner of a step that threw, set by @mod/lifetime so this
@@ -65,13 +121,14 @@ scheduler.after = nil :: (() -> ())?
 -- count the time before it first asked for its own
 scheduler.now = 0
 
-local slots: { [string]: Slot } = {}
+local slots = slotsOf()
 
-for _, phases in { COMPUTE, LATE } do
-  for _, phase in phases do
-    slots[phase] = { depths = {}, buckets = {} }
-  end
-end
+-- every reel's slots, by reel, until it is destroyed
+local reels: { [Reel]: Slots } = {}
+
+-- how many reels there are: while there are none, no step can have moved, and
+-- the global passes skip the check of where each step lives
+local reelCount = 0
 
 local service: any = RunService
 local connection: RBXScriptConnection? = nil
@@ -83,6 +140,7 @@ local stopped = false
 -- open, and every frame until it resumes is skipped rather than let run over
 -- the pass it left
 local bucket: { Step } = {}
+local home: Slots = slots
 local passer: thread? = nil
 local passing = false
 local index = 0
@@ -162,19 +220,48 @@ local function sweepScaled()
   index, kept = i, k
 end
 
+-- the scaled pass while a reel exists, which also drops a step moved to
+-- another reel's slots. a reel's pass is always this one
+local function sweepHomed()
+  local b, d, c, h = bucket, delta, count, home
+  local i, k = index, kept
+  local frame = clock.frame
+
+  while i < c do
+    i += 1
+
+    local step = b[i]
+
+    if step.Connected and step.home == h then
+      local timeline = step.clock
+
+      index, kept = i, k
+      step.run(d * (if timeline.frame == frame then timeline.factor else clock.factorOf(timeline)))
+    end
+
+    if step.Connected and step.home == h then
+      k += 1
+      b[k] = step
+    end
+  end
+
+  index, kept = i, k
+end
+
 -- every step still connected runs once, in the order it was added. one added
 -- while the pass runs waits for the next pass, and a step that throws is
 -- dropped, reported, and its owner told, while the rest of the pass carries on
 -- after it. a step added to survive a throw, a service kept for the session,
 -- is reported once and kept running
-local function runBucket(list: { Step }, deltaTime: number)
-  bucket, index, kept, count, delta = list, 0, 0, #list, deltaTime
+local function runBucket(list: { Step }, deltaTime: number, within: Slots)
+  bucket, index, kept, count, delta, home = list, 0, 0, #list, deltaTime, within
   passer = coroutine.running()
   passing = true
   scaling = false
 
   while true do
-    local ok, err = xpcall(if clock.uniform then sweep else sweepScaled, debug.traceback)
+    local pass = if reelCount > 0 then sweepHomed elseif clock.uniform then sweep else sweepScaled
+    local ok, err = xpcall(pass, debug.traceback)
 
     if ok then
       if index >= count then
@@ -238,21 +325,21 @@ local function runAfter()
   end
 end
 
-local function runPhases(phases: { string }, deltaTime: number)
+local function runPhases(within: Slots, phases: { string }, deltaTime: number)
   if passing then
     logger.warn("a frame of the scheduler started inside a pass, so it was skipped")
     return
   end
 
   for _, phase in phases do
-    local slot = slots[phase]
+    local slot = within[phase]
     local depths = slot.depths
     local i = 1
 
     while i <= #depths do
       local depth = depths[i]
 
-      runBucket(slot.buckets[depth], deltaTime)
+      runBucket(slot.buckets[depth], deltaTime, within)
 
       -- a deeper follower reads where this depth moved its parts
       runAfter()
@@ -278,8 +365,21 @@ local function bind()
   end
 end
 
+-- the reel a step belongs to: its clock's, else its owner's, so a step on
+-- real time that an effect under a reel owns runs in the reel too
+local function reelOf(timeline: clock.Clock?, owner: any?): Reel?
+  local reel = if timeline ~= nil then timeline.reel else nil
+
+  if reel == nil and owner ~= nil and owner.clock ~= nil then
+    reel = owner.clock.reel
+  end
+
+  return reel
+end
+
 -- a step advances on the clock it is given, else on its owner's, else on
--- real time
+-- real time. one that belongs to a reel runs only in the reel's frames, and
+-- one added to a reel already destroyed never runs
 function scheduler.add(
   phase: Phase,
   run: (deltaTime: number) -> (),
@@ -288,36 +388,40 @@ function scheduler.add(
   survives: boolean?,
   timeline: clock.Clock?
 ): Handle
-  local slot = slots[phase]
-  local at = depth or 0
-  local list = slot.buckets[at]
-
-  if list == nil then
-    list = {}
-    slot.buckets[at] = list
-    insertDepth(slot.depths, at)
-  end
+  local reel = reelOf(timeline, owner)
+  local within = if reel ~= nil then reels[reel] else slots
 
   local step: Step = {
-    Connected = true,
+    Connected = within ~= nil,
     Disconnect = disconnect,
     run = run,
     owner = owner,
     clock = timeline or (if owner ~= nil then owner.clock else nil) or clock.REAL,
     survives = survives == true,
     warned = false,
+    phase = phase,
+    depth = depth or 0,
+    home = within or slots,
   }
 
-  table.insert(list, step)
+  if within == nil then
+    return step
+  end
 
-  bind()
+  insertStep(within, step)
+
+  if reel == nil then
+    bind()
+  end
 
   return step
 end
 
 -- a step added with no owner takes the one that holds it, so a throw ends
 -- the holder rather than the step alone, and it advances on the holder's
--- clock from its next frame. a step kept for the session is never adopted
+-- clock from its next frame. one the holder's reel should step moves into it,
+-- out of the frame it was added to. a step kept for the session is never
+-- adopted
 function scheduler.adopt(handle: Handle, owner: any)
   local step = handle :: Step
 
@@ -330,6 +434,101 @@ function scheduler.adopt(handle: Handle, owner: any)
   if step.clock == clock.REAL and owner.clock ~= nil then
     step.clock = owner.clock
   end
+
+  local reel = reelOf(nil, owner)
+
+  if reel == nil or not step.Connected then
+    return
+  end
+
+  local within = reels[reel]
+
+  if within == nil then
+    step.Connected = false
+    return
+  end
+
+  if step.home == within then
+    return
+  end
+
+  step.home = within
+  insertStep(within, step)
+end
+
+-- a reel of its own clock, stepped only by its `frame`. each frame advances
+-- every clock factor, so a speed a step changes reaches what hangs below it on
+-- the reel's next frame, and runs every phase as the global frame does, always
+-- scaled by each step's clock. a frame may not run inside a pass of any frame
+function scheduler.reel(): Reel
+  local within = slotsOf()
+  local reel: Reel
+
+  reel = {
+    clock = nil :: any,
+    now = 0,
+    live = true,
+    liveChanged = GoodSignal.new(),
+
+    frame = function(deltaTime: number)
+      if passing then
+        logger.error("a reel frame cannot run inside a pass of the scheduler")
+      end
+
+      if reels[reel] == nil then
+        return
+      end
+
+      reel.now += deltaTime
+      clock.advance()
+
+      local late = clock.late
+
+      clock.late = false
+      runPhases(within, COMPUTE, deltaTime)
+      runAfter()
+
+      clock.late = true
+      runPhases(within, LATE, deltaTime)
+      runAfter()
+
+      clock.late = late
+    end,
+
+    setLive = function(live: boolean)
+      if reel.live == live then
+        return
+      end
+
+      reel.live = live
+      reel.liveChanged:Fire(live)
+    end,
+
+    destroy = function()
+      if reels[reel] == nil then
+        return
+      end
+
+      reels[reel] = nil
+      reelCount -= 1
+
+      for _, slot in within do
+        for _, list in slot.buckets do
+          for _, step in list do
+            step.Connected = false
+          end
+        end
+      end
+
+      reel.liveChanged:DisconnectAll()
+    end,
+  }
+
+  reel.clock = clock.rooted(reel)
+  reels[reel] = within
+  reelCount += 1
+
+  return reel
 end
 
 -- the first half of a frame: every clock's factor for the frame, undoing
@@ -343,7 +542,7 @@ function scheduler.compute(deltaTime: number)
     clock.tick()
   end
 
-  runPhases(COMPUTE, deltaTime)
+  runPhases(slots, COMPUTE, deltaTime)
 
   runAfter()
 end
@@ -354,7 +553,7 @@ end
 -- as every piece before it did
 function scheduler.late(deltaTime: number)
   clock.late = true
-  runPhases(LATE, deltaTime)
+  runPhases(slots, LATE, deltaTime)
 
   runAfter()
 end

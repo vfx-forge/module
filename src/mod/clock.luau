@@ -35,6 +35,10 @@ export type Clock = {
 
   watchers: { (factor: number, previous: number) -> () }?,
   told: number,
+
+  -- the reel whose frames step what runs on this clock, handed down from the
+  -- root clock a reel hangs everything from; nil under the global frame
+  reel: any?,
 }
 
 local clock = {}
@@ -68,7 +72,7 @@ local cursor = 0
 local announcedSpeed = 1
 local announcedPaused = false
 
-local function make(parent: Clock?): Clock
+local function make(parent: Clock?, reel: any?): Clock
   return {
     parent = parent,
     speed = 1,
@@ -82,6 +86,7 @@ local function make(parent: Clock?): Clock
     halted = false,
     watchers = nil,
     told = 1,
+    reel = reel,
   }
 end
 
@@ -184,7 +189,13 @@ clock.speedChanged = GoodSignal.new()
 clock.pausedChanged = GoodSignal.new()
 
 function clock.new(parent: Clock): Clock
-  return make(parent)
+  return make(parent, parent.reel)
+end
+
+-- a clock with no parent for a reel to hang everything it steps from, so no
+-- global speed or pause reaches it
+function clock.rooted(reel: any): Clock
+  return make(nil, reel)
 end
 
 -- the owner is done with the clock: it goes back to 1, so nothing still
@@ -428,6 +439,13 @@ function clock.setGlobalPaused(paused: boolean)
   clock.setPaused(clock.global, paused)
   clock.setPaused(clock.wall, paused)
   clock.announce()
+end
+
+-- a new frame for every factor and nothing else, before each frame of a reel:
+-- a change pinned on the frame before reaches what hangs below it, as the next
+-- global frame would let it, however many reel frames run inside one real one
+function clock.advance()
+  clock.frame += 1
 end
 
 -- once a frame, before any step: a new frame for every factor, every watcher

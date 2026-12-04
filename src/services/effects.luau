@@ -25,8 +25,9 @@ local CONTROLLER = "controller"
 -- the key an env keeps its emit under, out of the way of its public fields
 local EMIT = table.freeze({})
 
--- the scheduler's time when the env was made, and the effect time GetTime
--- counts once it is first asked, each under a key of its own
+-- the scheduler's time when the env was made (its reel's, for an emit under
+-- one), and the effect time GetTime counts once it is first asked, each under
+-- a key of its own
 local BORN = table.freeze({})
 local TIMER = table.freeze({})
 
@@ -45,6 +46,13 @@ local reset: scheduler.Handle? = nil
 
 -- a wait so short the next frame that moves ends it, and a paused emit never does
 local NEXT_FRAME = 1e-9
+
+-- the seconds the frames an emit steps in have run so far
+local function nowOf(emit: lifetime.emit): number
+  local reel = emit.clock.reel
+
+  return if reel ~= nil then reel.now else scheduler.now
+end
 
 local EMPTY_ENV: types.EmitEnv = {
   Finished = Promise.resolve(),
@@ -183,7 +191,7 @@ function METHODS.GetTime(env: any)
   end
 
   local emit = rawget(env, EMIT)
-  local since = scheduler.now - rawget(env, BORN)
+  local since = nowOf(emit) - rawget(env, BORN)
 
   -- a first call from a step that runs earlier in this pass than the wait
   -- phase's depth 0 bucket counts this frame's delta twice
@@ -251,7 +259,7 @@ local ENV = {
 local function envOf(emit: lifetime.emit): types.EmitEnv
   local env = {
     [EMIT] = emit,
-    [BORN] = scheduler.now,
+    [BORN] = nowOf(emit),
 
     -- a closure rather than a method, so `env.Clear()` with no self keeps
     -- working as it always has
