@@ -1,11 +1,15 @@
 local clock = require("@mod/clock")
 local retime = require("@mod/retime")
 local lifetime = require("@mod/lifetime")
+local scheduler = require("@mod/scheduler")
 
 local numeric_common = require("@mod/common/numeric")
 
 -- the time rows retime scales on an emitter, which a speed above 1 scales here
 local TIME_ROWS = retime.PROPERTY_UNITS.ParticleEmitter
+
+-- engine seconds owed that are too few to pay
+const OWED_EPSILON = 1e-4
 
 type Flight = {
   part: any,
@@ -53,7 +57,12 @@ end
 -- above 1 or another emit holds them, so a lone emit at 1 writes none. under
 -- a reel that is not live the engine's time stands still, since the reel's
 -- frames run without it, and the TimeScale goes back once it is live again.
--- answers what sets the authored TimeScale
+-- the engine cannot be stepped, so the seconds the reel's frames move it on
+-- while it is not live are owed to the particles and paid on real frames at
+-- a TimeScale of at most 1: a scrub forward shows them aged as it went, and
+-- a jump arrives late. never more than the longest a particle lives is owed,
+-- past which what is in the air no longer changes. answers what sets the
+-- authored TimeScale
 function adapters.particle(scope: lifetime.effect, obj: any, authored: number): (authored: number) -> ()
   local timeline = scope.clock
   local reel = timeline.reel
@@ -69,6 +78,12 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
   local rows: { [string]: lifetime.writer }? = nil
   local retimedBy = 1
 
+  -- the engine seconds owed to the particles, the TimeScale this real frame
+  -- pays them at, and the real time step that pays them while any are owed
+  local owed = 0
+  local paying = 0
+  local payout: scheduler.Handle? = nil
+
   -- only another adapter's rows: a modifier driving one of them is a writer too, and taking the rows over it wrote
   -- the authored value over every value the modifier drew
   local function held(): boolean
@@ -77,7 +92,7 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
 
   local function apply()
     local still = reel ~= nil and not reel.live
-    local total = if still then 0 else math.min(authored, 1) * clock.factorOf(timeline)
+    local total = if still then paying else math.min(authored, 1) * clock.factorOf(timeline)
 
     lifetime.set(timeScale, math.min(total, 1))
 
@@ -128,9 +143,71 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
 
   lifetime.hold(scope, clock.watch(timeline, apply))
 
-  if reel ~= nil then
-    lifetime.hold(scope, reel.liveChanged:Connect(apply))
+  if reel == nil then
+    return function(value: number)
+      if not numeric_common.finite(value) then
+        return
+      end
+
+      authored = value
+      apply()
+    end
   end
+
+  local function stopPaying()
+    local handle = payout
+
+    payout = nil
+    paying = 0
+
+    if handle ~= nil then
+      handle:Disconnect()
+    end
+  end
+
+  -- on real time and outside the reel, which it pays for. kept out of the
+  -- effect's own steps, which the reel would adopt
+  local function pay(deltaTime: number)
+    if reel.live or owed <= OWED_EPSILON or deltaTime <= 0 then
+      owed = 0
+      stopPaying()
+      apply()
+
+      return
+    end
+
+    paying = math.min(owed / deltaTime, 1)
+    owed -= paying * deltaTime
+    apply()
+  end
+
+  lifetime.step(scope, function(deltaTime: number)
+    local factor = clock.factorOf(timeline)
+
+    if reel.live or factor <= 0 then
+      return
+    end
+
+    -- the step's time carries the clock, the engine's at most 1 a second
+    local engine = deltaTime / factor * math.min(math.min(authored, 1) * factor, 1)
+
+    owed = math.min(owed + engine, math.max(obj.Lifetime.Max, 0))
+
+    if payout == nil and owed > OWED_EPSILON then
+      payout = scheduler.add("compute", pay, 0, nil, true, clock.REAL)
+    end
+  end)
+
+  lifetime.hold(scope, stopPaying)
+
+  lifetime.hold(
+    scope,
+    reel.liveChanged:Connect(function()
+      owed = 0
+      stopPaying()
+      apply()
+    end)
+  )
 
   return function(value: number)
     if not numeric_common.finite(value) then

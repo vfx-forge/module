@@ -240,6 +240,75 @@ harness.suite(function()
         expect(obj.TimeScale).toBe(1)
       end
     )
+
+    test("the frames a reel runs while not live are paid to the engine on real frames, at most 1 a second", function()
+      local reel = scheduler.reel()
+      local emit = lifetime.emit(nil, reel.clock)
+      local fx = lifetime.effect(emit, 0, nil)
+      local obj = emitter()
+
+      reel.setLive(false)
+      adapters.particle(fx, obj, 0.5)
+
+      -- 0.2 reel seconds at TimeScale 0.5 owe the engine 0.1
+      for _ = 1, 4 do
+        reel.frame(0.05)
+      end
+
+      expect(obj.TimeScale).toBe(0)
+
+      scheduler.frame(0.08)
+
+      expect(obj.TimeScale).toBe(1)
+
+      scheduler.frame(0.08)
+
+      expect(near(obj.TimeScale, 0.25)).toBe(true)
+
+      scheduler.frame(0.08)
+
+      expect(obj.TimeScale).toBe(0)
+
+      lifetime.clear(emit)
+      reel.destroy()
+    end)
+
+    test("no more is owed than the longest a particle lives, and going live drops the debt", function()
+      local reel = scheduler.reel()
+      local emit = lifetime.emit(nil, reel.clock)
+      local fx = lifetime.effect(emit, 0, nil)
+      local obj = emitter()
+
+      reel.setLive(false)
+      adapters.particle(fx, obj, 1)
+
+      for _ = 1, 100 do
+        reel.frame(0.1)
+      end
+
+      -- Lifetime.Max is 2: the debt pays out over 2 seconds of frames
+      local paid = 0
+
+      for _ = 1, 30 do
+        scheduler.frame(0.1)
+        paid += obj.TimeScale * 0.1
+      end
+
+      expect(near(paid, 2)).toBe(true)
+
+      reel.frame(1)
+      reel.setLive(true)
+
+      expect(obj.TimeScale).toBe(1)
+
+      reel.setLive(false)
+      scheduler.frame(0.1)
+
+      expect(obj.TimeScale).toBe(0)
+
+      lifetime.clear(emit)
+      reel.destroy()
+    end)
   end)
 
   harness.describe("the particle adapter with a neighbor", function()

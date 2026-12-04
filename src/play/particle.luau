@@ -220,9 +220,19 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
     local rate = math.min(authored, 1)
     local moving = scaling ~= nil and scaling.Connected
     local stopped = rate <= 0 and not (age > 0 and moving)
+    local lived = timing_common.done(age, lasts)
 
-    if (stopped or timing_common.done(age, lasts)) and not moving then
+    if (stopped or lived) and not moving then
       ageing:Disconnect()
+
+      -- under a reel that is not live the engine has yet to age what is
+      -- still in the air, which the reel's time says is gone
+      local reel = scope.clock.reel
+
+      if lived and reel ~= nil and not reel.live and lifetime.writing(obj, "property", "TimeScale") <= 1 then
+        obj:Clear()
+      end
+
       counted()
       return
     end
