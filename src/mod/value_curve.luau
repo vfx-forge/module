@@ -132,8 +132,10 @@ function value_curve.decode(data: string?): Curve?
   const count = buffer.readu32(buf, 3)
 
   -- the length must be exactly the keys the header names, which also keeps a
-  -- huge count from sizing a table
-  if (channels ~= 1 and channels ~= MAX_CHANNELS) or flag > 1 or count == 0 then
+  -- huge count from sizing a table. any count of channels up to three reads:
+  -- a reader checks the count against the row it fills, and an editor hands
+  -- two properties over as a curve of two (the plugin's X and Y rows)
+  if channels < 1 or channels > MAX_CHANNELS or flag > 1 or count == 0 then
     return nil
   end
 

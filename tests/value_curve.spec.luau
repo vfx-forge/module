@@ -79,6 +79,20 @@ harness.suite(function()
       c.keys = { key(0.25, { 3 }, 0.5, { vector.create(-0.5, 1, 0) }, { vector.create(0.5, -1, 0) }) }
 
       expect(value_curve.decode(value_curve.encode(c))).toEqual(c)
+
+      c.channels = 2
+      c.linked = false
+      c.keys = {
+        key(
+          0.25,
+          { 3, -1 },
+          0.5,
+          { vector.create(-0.5, 1, 0), vector.zero },
+          { vector.zero, vector.create(0.5, -1, 0) }
+        ),
+      }
+
+      expect(value_curve.decode(value_curve.encode(c))).toEqual(c)
     end)
 
     test("flat curves read their value everywhere", function()
