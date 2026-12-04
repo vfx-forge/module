@@ -61,12 +61,12 @@ export type Look = {
 }
 
 -- a decal's own glow rows, which the decal's card writes on the decal
-const function glowStrength(decal: Decal, duration: number)
+const function glowStrength(scope: lifetime.effect, decal: Decal, duration: number)
   const rest = attr.get(decal, "GlowStrength", 1, true, function(v)
     return if type(v) == "number" then math.max(v, 0) else 1
   end)
 
-  return mods.track(decal, "attribute", "GlowStrength", rest, duration)
+  return mods.track(decal, "attribute", "GlowStrength", rest, duration, nil, nil, nil, lifetime.random(scope))
 end
 
 -- a track played on its own span, written once when it never moves
@@ -88,8 +88,8 @@ const function decalColor(scope: lifetime.effect, decal: Decal, twin: Color3, du
   const rest = decal.Color3
   const blends = rest ~= twin
   const eased = curve.new(duration, attr.get(decal, "Color_Curve", utility.default_bezier, true))
-  const tinted = mods.track(decal, "property", "Color3", rest, duration)
-  const strength = if glows then glowStrength(decal, duration) else nil
+  const tinted = mods.track(decal, "property", "Color3", rest, duration, nil, nil, nil, lifetime.random(scope))
+  const strength = if glows then glowStrength(scope, decal, duration) else nil
 
   const function at(elapsed: number)
     const alpha = if duration > 0 then eased:at(math.min(elapsed / duration, 1)) else 1
@@ -131,11 +131,13 @@ const function emissiveGlow(scope: lifetime.effect, decal: Decal, duration: numb
     return if typeof(v) == "Color3" then v else WHITE
   end)
 
-  play(scope, glowStrength(decal, duration), function(v: number)
+  play(scope, glowStrength(scope, decal, duration), function(v: number)
     decal.EmissiveStrength = math.max(v, 0)
   end)
 
-  play(scope, mods.track(decal, "attribute", "GlowTint", rest, duration), function(v: Color3)
+  const tint = mods.track(decal, "attribute", "GlowTint", rest, duration, nil, nil, nil, lifetime.random(scope))
+
+  play(scope, tint, function(v: Color3)
     decal.EmissiveTint = v
   end)
 end
@@ -537,7 +539,17 @@ function common.start(
       const decalET = if attrs.DecalEndTransparency ~= nil then legacy_decalET else decalST
       -- the states set a stated piece's decals, transparency and glow
       if not stated then
-        const decalTp = mods.track(from, "attribute", "Transparency", mods.ramp(decalST, decalET), duration)
+        const decalTp = mods.track(
+          from,
+          "attribute",
+          "Transparency",
+          mods.ramp(decalST, decalET),
+          duration,
+          nil,
+          nil,
+          nil,
+          lifetime.random(scope)
+        )
 
         decal.Transparency = decalTp.at(0)
 

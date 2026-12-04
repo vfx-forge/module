@@ -15,8 +15,6 @@ local pool = require("@srv/pool")
 local mover = require("@srv/mover")
 local containers = require("@srv/containers")
 
-local rng = Random.new()
-
 -- the raycast parameters every piece effect builds from the origin's rows
 local function paramsOf(origin: any): (RaycastParams, Vector3)
   local params = RaycastParams.new()
@@ -41,6 +39,7 @@ local play = {}
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: BasePart
   local scope = ctx.scope
+  local rng = lifetime.random(scope)
   local origin = utility.findFirstClassWithTag(ref, "Attachment", utility.SHOCKWAVE_TAG)
 
   if not origin then

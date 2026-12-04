@@ -47,8 +47,6 @@ const UNSCALED = table.freeze({
   end,
 })
 
-const random = Random.new()
-
 -- the declarations' own readers of a row and of a bolt's timing, which the
 -- effect's length reads as well
 local sample: (track: any, elapsed: number) -> any = nil :: any
@@ -399,6 +397,7 @@ function play.emit(ctx: any, attrs: any)
   end
 
   -- each bolt's timing comes from a seed and rows of its own, so the emit can read every plan before any bolt starts
+  const random = lifetime.random(scope)
   const timings = {}
   const mines = {}
 

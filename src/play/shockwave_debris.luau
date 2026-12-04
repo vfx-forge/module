@@ -16,8 +16,6 @@ local Shockwave = require("@vfx/shockwave")
 local pool = require("@srv/pool")
 local containers = require("@srv/containers")
 
-local rng = Random.new()
-
 local physicsParts = {}
 
 local physicsStepper: scheduler.Handle?
@@ -82,6 +80,7 @@ end
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: Part
   local scope = ctx.scope
+  local rng = lifetime.random(scope)
   local origin = utility.findFirstClassWithTag(ref, "Attachment", utility.SHOCKWAVE_TAG)
 
   if not origin then
@@ -278,7 +277,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
     part.AssemblyLinearVelocity = originCFrame:VectorToWorldSpace(part.AssemblyLinearVelocity)
 
-    local relDir = utility.randomUnitVector(minDir, maxDir)
+    local relDir = utility.randomUnitVector(minDir, maxDir, rng)
     local worldDir = originCFrame:VectorToWorldSpace(relDir)
 
     local impulse = part.AssemblyMass

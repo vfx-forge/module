@@ -4,6 +4,7 @@ local mods = require("@mod/mods")
 local knob = require("@mod/knob")
 local value = require("@mod/value")
 local logger = require("@mod/logger")
+local lifetime = require("@mod/lifetime")
 local path_curve = require("@mod/common/path_curve")
 local state_list = require("@mod/common/state_list")
 local legacy_mods = require("@mod/legacy_mods")
@@ -12,8 +13,6 @@ local instance_value = require("@mod/instance_value")
 local numeric_common = require("@mod/common/numeric")
 
 local reader = {}
-
-const RNG = Random.new()
 
 export type Module = {
   id: string,
@@ -1122,7 +1121,8 @@ local function trackOf(
     end
   end
 
-  local inner, share = mods.build(ctx.ref, source, built, default, span, nil, lanes, found.framed, opts, own)
+  local random = if ctx.scope ~= nil then lifetime.random(ctx.scope) else nil
+  local inner, share = mods.build(ctx.ref, source, built, default, span, nil, lanes, found.framed, opts, own, random)
 
   -- only a build from where the row rests, with the duration decided, is the
   -- one every piece calling the row with nothing of its own would make again
@@ -1226,7 +1226,7 @@ const function drawnOf(state: State, name: string, row: knob.Knob, rest: any): a
     return rest
   end
 
-  const rng = mods.random or RNG
+  const rng = mods.random or lifetime.random(state.ctx.scope)
   const drawn = rest + rng:NextNumber() * (longest - rest)
 
   return knob.clamp(drawn, row.lower, row.upper)

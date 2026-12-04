@@ -1,6 +1,7 @@
 --!nolint LocalShadow
 local knob = require("@mod/knob")
 local lazy = require("@mod/lazy")
+local lifetime = require("@mod/lifetime")
 const flipbook_rows = require("@mod/common/flipbook_rows")
 
 local rng = Random.new()
@@ -120,11 +121,13 @@ beam.cards = {
   Flipbook = flipbook_rows.card(),
 }
 
--- one length per emit, drawn from the range the row holds
-function beam.duration(_, attrs: any)
+-- one length per emit, drawn from the range the row holds, off the effect's
+-- generator when an emit reads it
+function beam.duration(ctx: any, attrs: any)
   local range = attrs.EffectDuration
+  local random = if ctx ~= nil and ctx.scope ~= nil then lifetime.random(ctx.scope) else rng
 
-  return rng:NextNumber(range.Min, range.Max)
+  return random:NextNumber(range.Min, range.Max)
 end
 
 function beam.emit(ctx: any, attrs: any, props: any)

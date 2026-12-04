@@ -20,14 +20,12 @@ local sound: any = nil
 -- left them
 local widgetOf: () -> (DockWidgetPluginGui?, Part?) = nil :: any
 
-local rng = Random.new()
-
 -- an asset that has not loaded reports a TimeLength of 0, which ends the
 -- clone's timer about two frames in; the wait is bounded so a missing asset
 -- still lets the emit finish
 local LOAD_TIMEOUT = 5
 
-local function selectRandomSound(ref: Sound, poolTag: string): Sound?
+local function selectRandomSound(ref: Sound, poolTag: string, rng: Random): Sound?
   if poolTag == "" then
     return ref
   end
@@ -266,6 +264,7 @@ local play = {}
 
 function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   local scope = ctx.scope
+  local rng = lifetime.random(scope)
 
   if attrs.EmitCount <= 0 then
     return
@@ -283,7 +282,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   -- with inheritance on, the pool is drawn once and the emit is the drawn
   -- sound's in every respect, its rows read through its own module
   if inherit and not isSource then
-    local picked = selectRandomSound(ref, attrs.SoundPoolTag)
+    local picked = selectRandomSound(ref, attrs.SoundPoolTag, rng)
 
     if picked ~= nil and picked ~= ref then
       -- read as this emit's own, so its ranged rows draw
@@ -321,7 +320,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   local clones = lifetime.join(scope)
 
   for i = 1, emitCount do
-    local sourceSound = if inherit or isSource then ref else selectRandomSound(ref, attrs.SoundPoolTag)
+    local sourceSound = if inherit or isSource then ref else selectRandomSound(ref, attrs.SoundPoolTag, rng)
 
     if not sourceSound then
       continue

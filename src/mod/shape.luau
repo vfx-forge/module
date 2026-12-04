@@ -5,6 +5,7 @@ export type Options = {
   partial: number?,
   normal: Enum.NormalId?,
   seed: number?,
+  random: Random?,
 }
 
 -- by name, since an enum item is not the same value twice under every host
@@ -21,7 +22,7 @@ local NONE: Options = table.freeze({})
 
 local shape = {}
 
--- the one generator every unseeded point is drawn from
+-- the one generator every point is drawn from when no seed or generator is given
 local rng = Random.new()
 
 -- a generator lent in its place, nil for the module's own: a spec lends a
@@ -33,7 +34,7 @@ local function randomOf(options: Options): Random
   local seed = options.seed
 
   if seed == nil then
-    return shape.random or rng
+    return shape.random or options.random or rng
   end
 
   return Random.new(seed)

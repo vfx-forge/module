@@ -142,6 +142,7 @@ function particle_motion.spawn(origin: CFrame, size: Vector3, config: Config, rn
       partial = config.partial,
       normal = config.normal,
       seed = seed,
+      random = rng,
     })
   end
 

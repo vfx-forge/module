@@ -311,8 +311,9 @@ do
   end
 
   Random = {
-    -- NextNumber alone, because it is all mods.roll calls. a method this does
-    -- not have errors where a stubbed one would answer something plausible
+    -- NextNumber, which is all mods.roll calls, and NextInteger, which seeds
+    -- every emit and effect. a method this does not have errors where a
+    -- stubbed one would answer something plausible
     new = function(seed: number?)
       local draw = lcg(if seed then seed else 20260802)
       local rng = {}
@@ -325,6 +326,10 @@ do
         end
 
         return min + (max - min) * n
+      end
+
+      function rng.NextInteger(_: any, min: number, max: number): number
+        return math.min(min + math.floor((max - min + 1) * draw()), max)
       end
 
       return rng

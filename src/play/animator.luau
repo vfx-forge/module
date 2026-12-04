@@ -125,7 +125,17 @@ function play.emit(ctx: reader.Ctx, attrs: any)
       return (target :: any)[name]
     end)
 
-    track = mods.track(ref, "property", name, nil, span, nil, { value = if ok then current else nil })
+    track = mods.track(
+      ref,
+      "property",
+      name,
+      nil,
+      span,
+      nil,
+      { value = if ok then current else nil },
+      nil,
+      lifetime.random(scope)
+    )
   end
 
   local runs = RUNS[target]

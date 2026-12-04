@@ -46,6 +46,11 @@ export type emit = {
   sealed: boolean,
   done: boolean,
 
+  -- what every random draw of the emit comes from: each effect's seed is drawn
+  -- from `seeds`, made from it, in the order the emit makes them
+  seed: number,
+  seeds: Random?,
+
   -- set by clear over the whole subtree, so a reader that arrives after a
   -- cancel can tell a cleared emit from one that ended on its own
   cleared: boolean,
@@ -73,6 +78,11 @@ export type effect = {
   -- how far into its EmitDuration window a tick fired, on the window's clock;
   -- nil for every other effect
   windowAt: number?,
+
+  -- drawn from its emit's seeds as it is made, and the generator every draw
+  -- of the effect takes, made from it the first time one is asked for
+  seed: number,
+  random: Random?,
 
   -- released in this order, each list in reverse
   defers: { (cancelled: boolean) -> () }?,
@@ -184,6 +194,13 @@ local HOOKED = setmetatable({} :: { [WriteHook]: target }, { __mode = "k" })
 -- there instead of running on for an effect that is gone
 local HALT = table.freeze({})
 
+-- the highest seed an emit or an effect is given
+local SEED_MAX = 2 ^ 31 - 1
+
+-- what an emit given no seed draws one from, so unseeded emits vary as they
+-- always did
+local SEEDS = Random.new()
+
 local function trace(err: any)
   if err == HALT or lazy.refused(err) then
     return err
@@ -192,7 +209,7 @@ local function trace(err: any)
   return debug.traceback(err, 2)
 end
 
-function lifetime.emit(parent: emit?, above: clock.Clock?): emit
+function lifetime.emit(parent: emit?, above: clock.Clock?, seed: number?): emit
   local emit: emit = {
     parent = parent,
     effects = {},
@@ -206,6 +223,8 @@ function lifetime.emit(parent: emit?, above: clock.Clock?): emit
     sealed = false,
     done = false,
     cleared = false,
+    seed = seed or SEEDS:NextInteger(1, SEED_MAX),
+    seeds = nil,
   }
 
   if parent then
@@ -217,18 +236,47 @@ function lifetime.emit(parent: emit?, above: clock.Clock?): emit
 end
 
 function lifetime.effect(emit: emit, depth: number, effects: any, above: clock.Clock?): effect
+  local seeds = emit.seeds
+
+  if seeds == nil then
+    seeds = Random.new(emit.seed)
+    emit.seeds = seeds
+  end
+
   local fx: effect = {
     emit = emit,
     depth = depth,
     clock = clock.new(above or emit.clock),
     effects = effects,
     state = RUNNING,
+    seed = seeds:NextInteger(1, SEED_MAX),
   }
 
   emit.pending += 1
   table.insert(emit.effects, fx)
 
   return fx
+end
+
+-- the generator every random draw of the effect takes, so an emit given one
+-- seed draws the same every time it runs to the same frame
+function lifetime.random(fx: effect): Random
+  local random = fx.random
+
+  -- a scope no emit made, as a read with no emit behind it hands one, draws
+  -- a seed of its own
+  if random == nil then
+    random = Random.new(fx.seed or SEEDS:NextInteger(1, SEED_MAX))
+    fx.random = random
+  end
+
+  return random
+end
+
+-- a seed for an emit the effect starts, drawn from its own generator, so a
+-- nested or on-finish emit replays with the effect that started it
+function lifetime.seedOf(fx: effect): number
+  return lifetime.random(fx):NextInteger(1, SEED_MAX)
 end
 
 local function swapRemove(list: { any }, item: any)

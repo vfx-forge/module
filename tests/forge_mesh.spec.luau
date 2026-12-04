@@ -4208,7 +4208,8 @@ harness.suite(function()
             OrbitCapture = 3,
           })
 
-          const env = effects.emit(0, part)
+          -- one seed for both rates, so the ring starts at the same angle
+          const env = effects.emit(0, part, { seed = 1 })
           const piece = pieces(fake)[1]
 
           for _ = 1, 2 * rate do

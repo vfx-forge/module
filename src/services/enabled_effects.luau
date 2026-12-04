@@ -108,7 +108,7 @@ end
 -- its clock's, which its ticks hang from, never a tick's own
 function enabled_effects.window(ctx: reader.Ctx, module: registry.Module, duration: number, speed: reader.Track)
   local scope = ctx.scope
-  local window = lifetime.emit(scope.emit, scope.clock)
+  local window = lifetime.emit(scope.emit, scope.clock, lifetime.seedOf(scope))
 
   -- a window's ticks rank as a one-shot emit's, wherever the emit that
   -- opened it came from

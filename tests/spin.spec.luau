@@ -1,4 +1,5 @@
 local clock = require("@mod/clock")
+local mods = require("@mod/mods")
 local value = require("@mod/value")
 local roblox = require("@lune/roblox")
 local codec = require("@mod/modifier_codec")
@@ -189,6 +190,27 @@ local function play(m: Model, seconds: number, before: ((env: any) -> ())?): { S
   effects.deinit()
 
   return out
+end
+
+-- the yaws a randomizer drew below were recorded when every roll drew from a
+-- fresh generator, which the harness starts alike, so each roll is handed one
+-- again while `body` runs, in place of its effect's
+local function alike(body: () -> ()): () -> ()
+  return function()
+    const roll = mods.roll
+
+    mods.roll = function(queue: { any }, env: { [string]: any }?)
+      return roll(queue, env, Random.new())
+    end
+
+    const ok, err = pcall(body)
+
+    mods.roll = roll
+
+    if not ok then
+      error(err, 0)
+    end
+  end
 end
 
 local function near(a: number, b: number, what: string)
@@ -461,7 +483,7 @@ harness.suite(function()
 
     test(
       "a randomizer in a folder under the model, or one an ObjectValue aims at it, drives the rate as a child does",
-      function()
+      alike(function()
         -- the pre-change spin's yaw every 0.25 s on two emits: the folder's draw
         -- lands after the first emit read its rate, the aimed one's before
         const STORED = { 2.3853, 4.8853, 7.3853, 9.8853, 10 }
@@ -514,12 +536,12 @@ harness.suite(function()
 
           effects.deinit()
         end
-      end
+      end)
     )
 
     test(
       "a turn stored beside a driven rate and no rate plays the rate from the first emit, and the card shows Rotation",
-      function()
+      alike(function()
         const RANDOMIZED = { 17.0717, 34.9647, 52.8576, 70.7506, 71.5719 }
         const STILL = { 0 }
 
@@ -580,61 +602,64 @@ harness.suite(function()
 
           effects.deinit()
         end
-      end
+      end)
     )
 
-    test("a rate something drives stays a rate: converting leaves it, and every emit turns as it did before", function()
-      -- the pre-change spin's yaw every 0.25 s, the same on both emits
-      const RANDOMIZED = { 17.0717, 34.9647, 52.8576, 70.7506, 71.5719 }
-      const LANED = { 21.4673, 43.9673, 66.4673, 88.9673, 90 }
+    test(
+      "a rate something drives stays a rate: converting leaves it, and every emit turns as it did before",
+      alike(function()
+        -- the pre-change spin's yaw every 0.25 s, the same on both emits
+        const RANDOMIZED = { 17.0717, 34.9647, 52.8576, 70.7506, 71.5719 }
+        const LANED = { 21.4673, 43.9673, 66.4673, 88.9673, 90 }
 
-      const rate =
-        { start = { tween(0, 1, { start = value.lit(Vector3.new()), finish = value.lit(Vector3.new(0, 400, 0)) }) } }
-      const CASES = {
-        {
-          name = "a v2 randomizer child",
-          yaw = RANDOMIZED,
-          child = true,
-          attrs = { SpinRotation = Vector3.new(0, 10, 0) },
-        },
-        { name = "a rate lane", yaw = LANED, mods = { SpinRotation = rate } },
-        {
-          name = "a rate lane and a duration lane",
-          yaw = LANED,
-          mods = { SpinRotation = rate, SpinDuration = { start = { tween(1, 3) } } },
-        },
-      }
+        const rate =
+          { start = { tween(0, 1, { start = value.lit(Vector3.new()), finish = value.lit(Vector3.new(0, 400, 0)) }) } }
+        const CASES = {
+          {
+            name = "a v2 randomizer child",
+            yaw = RANDOMIZED,
+            child = true,
+            attrs = { SpinRotation = Vector3.new(0, 10, 0) },
+          },
+          { name = "a rate lane", yaw = LANED, mods = { SpinRotation = rate } },
+          {
+            name = "a rate lane and a duration lane",
+            yaw = LANED,
+            mods = { SpinRotation = rate, SpinDuration = { start = { tween(1, 3) } } },
+          },
+        }
 
-      for _, case in CASES do
-        const m = model(
-          { SpinRotation = (case.attrs or {}).SpinRotation or Vector3.new(0, 90, 0), SpinDuration = 1 },
-          case.mods
-        )
+        for _, case in CASES do
+          const m = model(
+            { SpinRotation = (case.attrs or {}).SpinRotation or Vector3.new(0, 90, 0), SpinDuration = 1 },
+            case.mods
+          )
 
-        if case.child then
-          const child = harness.make("RayValue", m)
-          child.Name = "SpinRotation"
-          child:AddTag("AttributeRandomizer")
-          child:SetAttribute("_START_VALUE", Vector3.new())
-          child:SetAttribute("_END_VALUE", Vector3.new(0, 170, 0))
-        end
+          if case.child then
+            const child = harness.make("RayValue", m)
+            child.Name = "SpinRotation"
+            child:AddTag("AttributeRandomizer")
+            child:SetAttribute("_START_VALUE", Vector3.new())
+            child:SetAttribute("_END_VALUE", Vector3.new(0, 170, 0))
+          end
 
-        const sets, removes = spin.upgrade(m)
+          const sets, removes = spin.upgrade(m)
 
-        expect(sets).toBe(nil)
-        expect(removes).toBe(nil)
+          expect(sets).toBe(nil)
+          expect(removes).toBe(nil)
 
-        for emit = 1, 2 do
-          effects.init({ setup = true } :: any)
+          for emit = 1, 2 do
+            effects.init({ setup = true } :: any)
 
-          for i, s in play(m, 3, nil) do
-            const yaw = case.yaw[i] or case.yaw[#case.yaw]
+            for i, s in play(m, 3, nil) do
+              const yaw = case.yaw[i] or case.yaw[#case.yaw]
 
-            samePose(s.pivot, CFrame.fromOrientation(0, math.rad(yaw), 0), `{case.name}, emit {emit} at {s.t} s`)
+              samePose(s.pivot, CFrame.fromOrientation(0, math.rad(yaw), 0), `{case.name}, emit {emit} at {s.t} s`)
+            end
           end
         end
-      end
-    end)
+      end)
+    )
   end)
 
   harness.describe("a spin model's end", function()

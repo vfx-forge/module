@@ -47,3 +47,5 @@ local vfx = require(ReplicatedStorage.ForgeVFX)
 vfx.init()
 vfx.emit(workspace.Effect)
 ```
+
+An emit given a seed (`vfx.emit(workspace.Effect, { seed = 7 })`) takes every random value the module draws from it, so two emits with one seed play alike (a ParticleEmitter's own particles and a custom effect's own draws excepted).

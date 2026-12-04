@@ -13,8 +13,6 @@ local mover = require("@srv/mover")
 local frame_store = require("@srv/frame_store")
 local enabled_effects = require("@srv/enabled_effects")
 
-local rng = Random.new()
-
 -- one piece: the assembled part driven over a duration of its own, the tail of
 -- the old effect body. `start` and `goal` are the ones the emit checked: the
 -- piece runs after the emit's delay, by which time the model may no longer
@@ -31,6 +29,7 @@ local function piece(
 )
   local ref = ctx.ref :: Model
   local scope = ctx.scope
+  local rng = lifetime.random(scope)
 
   -- a piece is a look and never a body, whatever its Start was left as: it
   -- neither collides nor weighs on what it is welded to
@@ -189,6 +188,7 @@ local play = {}
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: Model
   local scope = ctx.scope
+  local rng = lifetime.random(scope)
 
   local start = ref:FindFirstChild("Start")
   local goal = ref:FindFirstChild("End")

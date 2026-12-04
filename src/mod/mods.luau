@@ -24,9 +24,9 @@ mods.PREFIX = {
   attribute = "ForgeAttrMods_",
 }
 
--- what a roll draws from: a fresh generator each time, unless a caller that
--- has to see the same draws twice lends one around its reads, as the path
--- preview does for each path
+-- what a roll draws from: the generator its caller hands it (an effect's),
+-- else a fresh one each time, unless a caller that has to see the same draws
+-- twice lends one around its reads, as the path preview does for each path
 mods.random = nil :: Random?
 
 function mods.attrName(source: string, name: string): string
@@ -366,8 +366,8 @@ end
 -- remember. it is its own function because a drawn delay moves the far end of
 -- the queue, so a caller that needs the SPAN first has to draw before it can
 -- ask for one, and then hand the same rolls to the sampler
-function mods.roll(queue: { any }, env: { [string]: any }?): Rolls
-  local rng = mods.random or Random.new()
+function mods.roll(queue: { any }, env: { [string]: any }?, random: Random?): Rolls
+  local rng = mods.random or random or Random.new()
   local draws = {}
   local picks = {}
 
@@ -1100,12 +1100,13 @@ local function laneOf(
   env: { [string]: any }?,
   probe: any,
   lane: string,
-  whole: boolean?
+  whole: boolean?,
+  random: Random?
 ): (((elapsed: number, own: any?, left: number?) -> any)?, number, number, number)
   -- the end lane plays out as the effect ends, so a modifier on it naming no
   -- duration has nothing left to run for and snaps to its finish
   local left = if lane == "end" then 0 else nil
-  local rolls = if perPiece(queue, false) then mods.roll(queue, env) else unrolled(env)
+  local rolls = if perPiece(queue, false) then mods.roll(queue, env, random) else unrolled(env)
   local reach, linked, length, offsets, resolved, lengths = spanned(queue, span, rolls, left)
   local sample, lead =
     samplerOf(ref, source, name, reach, queue, rolls, linked, left, offsets, resolved, lengths, whole)
@@ -1278,9 +1279,10 @@ local function eventLaneOf(
   lane: string,
   order: number,
   draws: boolean,
-  whole: boolean?
+  whole: boolean?,
+  random: Random?
 ): Lane
-  local rolls: Rolls? = if draws then mods.roll(queue, env) elseif env ~= nil then unrolled(env) else nil
+  local rolls: Rolls? = if draws then mods.roll(queue, env, random) elseif env ~= nil then unrolled(env) else nil
   local reach, linked, length, offsets, resolved, lengths = spanned(queue, span, rolls, nil)
 
   local out: Lane = {
@@ -1352,7 +1354,8 @@ local function buildNow(
   lanes: { [string]: { any } }?,
   framed: boolean,
   opts: { ownStart: boolean?, value: any?, home: string?, whole: boolean? }?,
-  piece: Piece?
+  piece: Piece?,
+  random: Random?
 ): (Track, ((other: Piece) -> Track?)?)
   -- a table is a map of lanes, unless it is a value curve the row rests at
   local fallback: { [string]: { any } }? = if mods.kindOf(default) == "table" then default else nil
@@ -1445,7 +1448,7 @@ local function buildNow(
           varies = draws or perPiece(entries, true)
         end
 
-        table.insert(out, eventLaneOf(ref, source, name, entries, span, env, seed, lane, order, draws, whole))
+        table.insert(out, eventLaneOf(ref, source, name, entries, span, env, seed, lane, order, draws, whole, random))
         continue
       end
 
@@ -1467,7 +1470,7 @@ local function buildNow(
           return level
         end
       elseif entries ~= nil then
-        sample, reach, first, length = laneOf(ref, source, name, entries, span, env, seed, lane, whole)
+        sample, reach, first, length = laneOf(ref, source, name, entries, span, env, seed, lane, whole, random)
       end
 
       if sample ~= nil and not flat and not varies then
@@ -1810,7 +1813,8 @@ function mods.build(
   lanes: { [string]: { any } }?,
   framed: boolean,
   opts: { ownStart: boolean?, value: any?, home: string?, whole: boolean? }?,
-  piece: Piece?
+  piece: Piece?,
+  random: Random?
 ): (Track, ((other: Piece) -> Track?)?)
   local simple = simpleOf(default, span, lanes, opts)
 
@@ -1834,7 +1838,7 @@ function mods.build(
     or default.start ~= nil
     or default["end"] ~= nil
   then
-    return buildNow(ref, source, name, default, span, env, lanes, framed, opts, piece)
+    return buildNow(ref, source, name, default, span, env, lanes, framed, opts, piece, random)
   end
 
   local names: { string } = {}
@@ -1850,7 +1854,7 @@ function mods.build(
   end
 
   if #names == 0 then
-    return buildNow(ref, source, name, default, span, env, lanes, framed, opts, piece)
+    return buildNow(ref, source, name, default, span, env, lanes, framed, opts, piece, random)
   end
 
   local function holds(lane: string): boolean
@@ -1875,7 +1879,7 @@ function mods.build(
       end
 
       if inner == nil then
-        local track, again = buildNow(ref, source, name, default, span, env, lanes, framed, opts, own)
+        local track, again = buildNow(ref, source, name, default, span, env, lanes, framed, opts, own, random)
 
         if not built and not varies then
           built = true
@@ -1958,10 +1962,11 @@ function mods.track(
   span: number,
   env: { [string]: any }?,
   opts: { ownStart: boolean?, value: any?, home: string?, whole: boolean? }?,
-  piece: Piece?
+  piece: Piece?,
+  random: Random?
 ): Track
   local lanes, framed = mods.read(ref, source, name)
-  return (mods.build(ref, source, name, default, span, env, lanes, framed, opts, piece))
+  return (mods.build(ref, source, name, default, span, env, lanes, framed, opts, piece, random))
 end
 
 local function scaleValue(v: any, factor: number): any

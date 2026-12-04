@@ -266,7 +266,8 @@ end
 -- the emission parameters as the two modules' rows spell them, with the
 -- shape's options built once for every piece of the emit, since none of them
 -- carries a seed
-function common.emissionOf(attrs: any): EmissionConfig
+-- `rng` is the effect's generator, which every shape point is drawn from
+function common.emissionOf(attrs: any, rng: Random?): EmissionConfig
   local surface = attrs.ShapeStyle == "Surface"
   local direction = Enum.NormalId[attrs.EmissionDirection]
 
@@ -278,7 +279,7 @@ function common.emissionOf(attrs: any): EmissionConfig
     partial = attrs.ShapePartial,
     surface = surface,
     emissionDirection = direction,
-    shapeOptions = table.freeze({ surface = surface, partial = attrs.ShapePartial, normal = direction }),
+    shapeOptions = table.freeze({ surface = surface, partial = attrs.ShapePartial, normal = direction, random = rng }),
   }
 end
 

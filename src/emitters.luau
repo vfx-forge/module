@@ -197,7 +197,7 @@ local function drive(
   else
     -- an old tween naming no start runs from what the target holds now
     queue = legacy_mods.fromRest(queue, currentOf(target, source, name))
-    rolls = mods.roll(queue)
+    rolls = mods.roll(queue, nil, lifetime.random(scope))
     span, linked = mods.span(queue, duration, rolls)
     sample = mods.sampler(target, source, name, span, queue, rolls, linked)
   end
@@ -360,7 +360,7 @@ end
 -- write one frame later than the effect needs
 local function applyRandomizer(target: Instance, child: legacy_mods.Child, scope: types.scope)
   local queue = child.queue
-  local rolls = mods.roll(queue)
+  local rolls = mods.roll(queue, nil, lifetime.random(scope))
   local sample = mods.sampler(target, child.source, child.name, 0, queue, rolls, 0)
 
   if sample == nil then

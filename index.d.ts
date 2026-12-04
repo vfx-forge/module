@@ -85,6 +85,12 @@ export interface EmitOptions {
    * call. The first effect always starts in the call.
    */
   budget?: number;
+  /**
+   * What every random value the module draws for this emit comes from, its nested
+   * emits' included, so two emits of one effect with one seed play alike. With none,
+   * each emit draws a seed of its own. Anything but a finite number warns and is ignored.
+   */
+  seed?: number;
 }
 
 /**

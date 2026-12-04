@@ -1795,7 +1795,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   const flight: Flight = {
     origin = origin,
     rotation = turnOf(template, origin),
-    rng = Random.new(),
+    rng = Random.new(lifetime.seedOf(scope)),
     collision = nil,
     normal = config.normal,
     target = launch_common.target(rows),

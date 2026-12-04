@@ -76,7 +76,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     return
   end
 
-  local rng = Random.new()
+  local rng = lifetime.random(scope)
   local baseBezier = not endPoint and Bezier.new(points)
 
   -- Hitbox params
@@ -88,7 +88,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   -- a piece counts until it finishes and its on-finish emit is counted in, and
   -- a nested emit until it ends
   local outstanding = lifetime.join(scope)
-  local emission = bezier_common.emissionOf(attrs)
+  local emission = bezier_common.emissionOf(attrs, rng)
 
   for _ = 1, attrs.EmitCount do
     local initRot = vector.create(

@@ -32,7 +32,7 @@ local BORN = table.freeze({})
 local TIMER = table.freeze({})
 
 -- the keys an emit's options table may hold
-local OPTIONS = { priority = true, budget = true }
+local OPTIONS = { priority = true, budget = true, seed = true, reel = true }
 
 -- the seconds of one frame spent starting effects before the ones left wait
 -- for the next frame, so a large emit is spread over a few frames instead of
@@ -475,7 +475,9 @@ type Job = { obj: Instance, depth: number, effect: registry.Module? }
 -- the jobs of an emit run in order, as many per frame as the budget allows:
 -- when a frame's share is spent the rest wait for the next frame that moves,
 -- on an effect of the emit's own, so a clear drops what has not started and
--- the emit stays open until the last has. with no budget they all run here
+-- the emit stays open until the last has. with no budget they all run here,
+-- as they do under a reel, whose frames are run by hand: a budget spent on
+-- wall time would split them differently on every run
 local function start(
   emit: lifetime.emit,
   depth: number,
@@ -484,7 +486,7 @@ local function start(
   placement: Placement?,
   budget: number?
 )
-  local limit = if budget ~= nil then budget else effects.budget
+  local limit = if emit.clock.reel ~= nil then 0 elseif budget ~= nil then budget else effects.budget
 
   if limit == nil or limit <= 0 then
     for _, job in jobs do
@@ -629,9 +631,10 @@ function effects.regionOf(fx: lifetime.effect): (Region?, {}?)
   return region, key
 end
 
--- the priority and the budget an emit's options table asks for, every key it
--- does not know and every value that is not a finite number warned about
-local function optionsOf(options: { [any]: any }): (number?, number?)
+-- the priority, the budget, the seed and the reel an emit's options table
+-- asks for, every key it does not know and every value that is not a finite
+-- number warned about
+local function optionsOf(options: { [any]: any }): (number?, number?, number?, scheduler.Reel?)
   for key in options do
     if OPTIONS[key] == nil then
       logger.warn(`emit has no option called {key}`)
@@ -640,6 +643,8 @@ local function optionsOf(options: { [any]: any }): (number?, number?)
 
   local priority = options.priority
   local budget = options.budget
+  local seed = options.seed
+  local reel = options.reel
 
   if priority ~= nil and (type(priority) ~= "number" or not numeric_common.finite(priority)) then
     logger.warn(`emit's priority must be a finite number, not {priority}`)
@@ -651,7 +656,17 @@ local function optionsOf(options: { [any]: any }): (number?, number?)
     budget = nil
   end
 
-  return priority, budget
+  if seed ~= nil and (type(seed) ~= "number" or not numeric_common.finite(seed)) then
+    logger.warn(`emit's seed must be a finite number, not {seed}`)
+    seed = nil
+  end
+
+  if reel ~= nil and (type(reel) ~= "table" or type(reel.clock) ~= "table") then
+    logger.warn(`emit's reel must be one the scheduler made, not {reel}`)
+    reel = nil
+  end
+
+  return priority, budget, seed, reel
 end
 
 function effects.emit(depth: number, ...: any): types.EmitEnv
@@ -660,17 +675,19 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
     return EMPTY_ENV
   end
 
-  local emit = lifetime.emit(nil)
   local count = select("#", ...)
   local last = if count > 0 then select(count, ...) else nil
+  local emit
 
   -- an options table ends the instances, told apart by being a table
   if type(last) == "table" then
-    local priority, budget = optionsOf(last)
+    local priority, budget, seed, reel = optionsOf(last)
 
+    emit = lifetime.emit(nil, if reel ~= nil then reel.clock else nil, seed)
     emit.priority = priority or 0
     emitInto(emit, depth, nil, "", budget, true, table.unpack({ ... }, 1, count - 1))
   else
+    emit = lifetime.emit(nil)
     emitInto(emit, depth, nil, "", nil, true, ...)
   end
 
@@ -723,8 +740,11 @@ local function emitChildren(
     return
   end
 
-  -- a nested emit runs on the clock of the effect that started it
-  local emit = if parentScope then lifetime.emit(parentScope.emit, parentScope.clock) else lifetime.emit(nil)
+  -- a nested emit runs on the clock of the effect that started it, and draws
+  -- from a seed its generator gives it
+  local emit = if parentScope
+    then lifetime.emit(parentScope.emit, parentScope.clock, lifetime.seedOf(parentScope))
+    else lifetime.emit(nil)
   -- only the effect's own children play with it; a folder it emits as it
   -- ends, or a piece it emits later, starts after its clock has moved on
   emit.host = if hosted then parentScope else nil
