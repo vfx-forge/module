@@ -1271,12 +1271,21 @@ const function piece(
     end
 
     const camera = if watching then workspace.CurrentCamera else nil
-    const turned =
-      orient_common.rotation(mode, facing, position, velocity, if camera then camera.CFrame else nil, heading)
+    const drawn = position + wander
+
+    -- as a States piece's, the camera turn is taken at the placed point and
+    -- never carried by a locked piece's parent
+    if camera ~= nil then
+      const point = placed(CFrame.new(drawn.x, drawn.y, drawn.z)).Position
+      const turned = orient_common.rotation(mode, facing, toVector(point), velocity, camera.CFrame, heading)
+
+      return turned * rotation + point
+    end
+
+    const turned = orient_common.rotation(mode, facing, position, velocity, nil, heading)
 
     heading = turned
 
-    const drawn = position + wander
     const cf = CFrame.new(drawn.x, drawn.y, drawn.z) * turned * rotation
 
     return placed(cf)

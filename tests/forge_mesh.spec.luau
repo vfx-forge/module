@@ -1954,6 +1954,51 @@ harness.suite(function()
       end
     end)
 
+    -- the turn was taken in the effect's space and the parent's turn put on
+    -- top of it, so a piece locked to a turned part faced away from the eye
+    test("a locked FacingCamera piece under a turned parent faces the camera where the parent puts it", function()
+      const camera = workspace.CurrentCamera
+      const before = camera.CFrame
+      const eye = Vector3.new(0, 10, 60)
+
+      camera.CFrame = CFrame.lookAt(eye, Vector3.new(0, 10, 0))
+
+      const ok, err = pcall(staged, function(fake)
+        const turnedAt = CFrame.new(0, 10, 0) * CFrame.fromOrientation(0, math.rad(90), math.rad(30))
+        const _, parent = parentPart(turnedAt, Vector3.new(4, 2, 4))
+        const part = template(parent, {
+          Orientation = "FacingCamera",
+          LockedToPart = true,
+          Speed = STILL,
+          Lifetime = NumberRange.new(2, 2),
+        })
+
+        const env = effects.emit(0, part)
+
+        frames(2)
+
+        const piece = pieces(fake)[1]
+        const held = turnedAt:PointToObjectSpace(piece.CFrame.Position)
+
+        expect(piece.CFrame.LookVector:Dot((eye - piece.CFrame.Position).Unit) > 0.999).toBe(true)
+
+        parent.CFrame = CFrame.new(3, 10, 0) * CFrame.fromOrientation(math.rad(40), math.rad(-60), 0)
+        frames(1)
+
+        const at = piece.CFrame.Position
+
+        expect(near(parent.CFrame:PointToObjectSpace(at), held, EPSILON)).toBe(true)
+        expect(piece.CFrame.LookVector:Dot((eye - at).Unit) > 0.999).toBe(true)
+        env:Clear()
+      end)
+
+      camera.CFrame = before
+
+      if not ok then
+        error(err, 0)
+      end
+    end)
+
     test("a parent turned since the template was placed turns its states about the spawn", function()
       stated({}, RISE, function(piece, part)
         frames(60)
