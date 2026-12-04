@@ -26,6 +26,9 @@ export type Options = { reel: scheduler.Reel?, seed: number? }
 
 local Under: { [Instance]: Options } = {}
 
+-- the token an instance's loop last started its ticks under
+local Current: { [Instance]: lifetime.emit } = setmetatable({}, { __mode = "k" }) :: any
+
 -- every token a loop started whose ticks may still be playing. a loop that
 -- stops lets its ticks play out, so its token is kept until they have, and a
 -- teardown clears what is left: nothing else would end a tick once its host's
@@ -324,6 +327,7 @@ function enabled_effects.add(obj: Instance)
     local token = enabled_effects.token(reel, if under ~= nil then under.seed else nil)
 
     Tokens[token] = true
+    Current[obj] = token
 
     local tick = enabled_effects.ticker(obj, module, token, service)
 
@@ -446,6 +450,41 @@ function enabled_effects.switch(obj: Instance, enabled: boolean, options: Option
     obj:AddTag(utility.ENABLED_VFX_TAG)
   end
 
+  enabled_effects.add(obj)
+end
+
+-- the instance's loop ticked under a reel and drawn from a seed, or back on
+-- the global frame with nil, as switch does but with no write to the
+-- instance: neither its Enabled nor its tag, which a host that only borrows
+-- a loop the place runs (the sequencer's preview) has to leave as it found
+-- them. a loop running under other terms starts again under these, and one
+-- not running yet starts under them when it does
+function enabled_effects.borrow(obj: Instance, options: Options?)
+  local was = Under[obj]
+  local given = if options ~= nil and (options.reel ~= nil or options.seed ~= nil) then options else nil
+  local same = if given == nil or was == nil then given == was else given.reel == was.reel and given.seed == was.seed
+
+  if same then
+    return
+  end
+
+  Under[obj] = given
+
+  -- what the loop has in the air ran on the old terms' time, and goes with
+  -- them rather than playing out beside the new ticks
+  local token = Current[obj]
+
+  if token ~= nil then
+    Current[obj] = nil
+    Tokens[token] = nil
+    lifetime.clear(token)
+  end
+
+  if Loops[obj] == nil then
+    return
+  end
+
+  stop(obj)
   enabled_effects.add(obj)
 end
 
