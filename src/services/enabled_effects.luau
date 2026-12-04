@@ -20,6 +20,12 @@ local Ticks: { [Instance]: registry.Module } = {}
 local Wakes: { [Instance]: () -> () } = {}
 local Moves: { [Instance]: { any } } = {}
 
+-- the reel and the seed an instance was switched on under, which its loop
+-- ticks in and draws from, until it is switched off
+export type Options = { reel: scheduler.Reel?, seed: number? }
+
+local Under: { [Instance]: Options } = {}
+
 -- every token a loop started whose ticks may still be playing. a loop that
 -- stops lets its ticks play out, so its token is kept until they have, and a
 -- teardown clears what is left: nothing else would end a tick once its host's
@@ -34,10 +40,10 @@ local service: any = nil
 
 -- the emit every tick of a passive loop is an effect of, never sealed: it lives
 -- as long as the instance stays enabled, and finished ticks take themselves out
--- of it. its ticks hang from the global clock and rank under a one-shot emit's
--- at the same priority
-function enabled_effects.token(): lifetime.emit
-  local token = lifetime.emit(nil)
+-- of it. its ticks hang from the global clock, or from a reel's, and rank under
+-- a one-shot emit's at the same priority
+function enabled_effects.token(reel: scheduler.Reel?, seed: number?): lifetime.emit
+  local token = lifetime.emit(nil, if reel ~= nil then reel.clock else nil, seed)
 
   token.constant = true
 
@@ -313,7 +319,9 @@ function enabled_effects.add(obj: Instance)
       end
     end
 
-    local token = enabled_effects.token()
+    local under = Under[obj]
+    local reel = if under ~= nil then under.reel else nil
+    local token = enabled_effects.token(reel, if under ~= nil then under.seed else nil)
 
     Tokens[token] = true
 
@@ -324,8 +332,9 @@ function enabled_effects.add(obj: Instance)
     -- order the engine never promises, and run before it the pieces a tick
     -- spawned took a frame of life their interval never counted, so each
     -- ended a frame ahead of the tick that took over from it. kept running
-    -- through a throw, as the connection was
-    local ticks = scheduler.add("emit", tick, 0, nil, true)
+    -- through a throw, as the connection was. under a reel it steps on the
+    -- reel's own clock, since the ticker counts the token's itself
+    local ticks = scheduler.add("emit", tick, 0, nil, true, if reel ~= nil then reel.clock else nil)
 
     Ticking[token] = true
     table.insert(tempScope, function()
@@ -345,6 +354,8 @@ end
 -- back with it
 function enabled_effects.remove(obj: Instance)
   stop(obj)
+
+  Under[obj] = nil
 
   local moves = Moves[obj]
 
@@ -393,8 +404,9 @@ end
 -- switch, tagged or not, and in Studio's edit mode the tag follows it so the
 -- place saves as it was left. switched off in a running game, a tagged instance
 -- keeps its tag and its loop record, so Enabled set back on resumes it; an
--- untagged one has its record removed
-function enabled_effects.switch(obj: Instance, enabled: boolean)
+-- untagged one has its record removed. switched on with a reel, its loop
+-- ticks only in that reel's frames, drawing from `options.seed`
+function enabled_effects.switch(obj: Instance, enabled: boolean, options: Options?)
   attr.set(obj, "Enabled", enabled)
 
   -- a cached instance's listeners hear nothing from the write itself
@@ -418,6 +430,17 @@ function enabled_effects.switch(obj: Instance, enabled: boolean)
 
     return
   end
+
+  local was = Under[obj]
+  local given = if options ~= nil and (options.reel ~= nil or options.seed ~= nil) then options else nil
+  local same = if given == nil or was == nil then given == was else given.reel == was.reel and given.seed == was.seed
+
+  -- a loop already running under other terms starts again under these
+  if not same then
+    stop(obj)
+  end
+
+  Under[obj] = given
 
   if not RunService:IsRunning() then
     obj:AddTag(utility.ENABLED_VFX_TAG)

@@ -260,6 +260,14 @@ local function playClone(
   end
 end
 
+-- whether the effect runs under a reel its host is scrubbing rather than
+-- playing
+local function muted(scope: lifetime.effect): boolean
+  local reel = scope.clock.reel
+
+  return reel ~= nil and not reel.live
+end
+
 local play = {}
 
 function play.emit(ctx: reader.Ctx, attrs: any, props: any)
@@ -328,6 +336,11 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
 
     for r = 1, repeatCount do
       lifetime.spawn(clones, function()
+        -- only play sounds one: a sound a scrub reaches stays silent
+        if muted(scope) then
+          return
+        end
+
         local held = lifetime.hold(scope, {})
         local clone, partClone = createSoundClone(ref, sourceSound, held)
 

@@ -16,13 +16,83 @@ local Shockwave = require("@vfx/shockwave")
 local pool = require("@srv/pool")
 local containers = require("@srv/containers")
 
+type Physics = { parts: { BasePart }, stepper: scheduler.Handle? }
+
 local physicsParts = {}
 
 local physicsStepper: scheduler.Handle?
 
+-- the pieces of each reel's debris and the stepper that steps them in the
+-- reel's frames alone, so a scrub runs their flight with the reel
+const REELED: { [scheduler.Reel]: Physics } = setmetatable({}, { __mode = "k" }) :: any
+
 local debris: any = nil
 
 local play = {}
+
+-- the engine's solver over the pieces, which a spec stands in
+function play.stepPhysics(deltaTime: number, parts: { BasePart })
+  workspace:StepPhysics(deltaTime, parts)
+end
+
+local function stepperOf(list: { BasePart })
+  return function(deltaTime: number)
+    if #list == 0 then
+      return
+    end
+
+    local parts = list
+
+    -- a part deleted before its release takes it off the list makes
+    -- StepPhysics throw, so it is left out until then
+    for _, part in list do
+      if part.Parent then
+        continue
+      end
+
+      parts = {}
+
+      for _, kept in list do
+        if kept.Parent then
+          table.insert(parts, kept)
+        end
+      end
+
+      break
+    end
+
+    if #parts == 0 then
+      return
+    end
+
+    play.stepPhysics(deltaTime, parts)
+  end
+end
+
+-- the list a piece of an effect on this clock flies in: the reel's own when
+-- the clock is under one, else the one the global frame steps
+function play.physicsOf(reel: scheduler.Reel?): { BasePart }
+  if reel == nil then
+    return physicsParts
+  end
+
+  local physics = REELED[reel]
+
+  if physics == nil then
+    local parts = {}
+
+    physics = {
+      parts = parts,
+      stepper = if utility.PLUGIN_CONTEXT
+        then scheduler.add("compute", stepperOf(parts), 0, nil, true, reel.clock)
+        else nil,
+    }
+
+    REELED[reel] = physics
+  end
+
+  return physics.parts
+end
 
 function play.init()
   if physicsStepper then
@@ -30,37 +100,7 @@ function play.init()
   end
 
   if utility.PLUGIN_CONTEXT then
-    physicsStepper = scheduler.add("compute", function(deltaTime: number)
-      if #physicsParts == 0 then
-        return
-      end
-
-      local parts = physicsParts
-
-      -- a part deleted before its release takes it off the list makes
-      -- StepPhysics throw, so it is left out until then
-      for _, part in physicsParts do
-        if part.Parent then
-          continue
-        end
-
-        parts = {}
-
-        for _, kept in physicsParts do
-          if kept.Parent then
-            table.insert(parts, kept)
-          end
-        end
-
-        break
-      end
-
-      if #parts == 0 then
-        return
-      end
-
-      workspace:StepPhysics(deltaTime, parts)
-    end, 0, nil, true)
+    physicsStepper = scheduler.add("compute", stepperOf(physicsParts), 0, nil, true)
   end
 end
 
@@ -75,12 +115,21 @@ function play.deinit()
   end
 
   table.clear(physicsParts)
+
+  for _, physics in REELED do
+    if physics.stepper ~= nil then
+      physics.stepper:Disconnect()
+    end
+  end
+
+  table.clear(REELED)
 end
 
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: Part
   local scope = ctx.scope
   local rng = lifetime.random(scope)
+  local flying = play.physicsOf(scope.clock.reel)
   local origin = utility.findFirstClassWithTag(ref, "Attachment", utility.SHOCKWAVE_TAG)
 
   if not origin then
@@ -266,14 +315,14 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     end
 
     lifetime.hold(scope, function()
-      local index = table.find(physicsParts, part)
+      local index = table.find(flying, part)
 
       if index then
-        table.remove(physicsParts, index)
+        table.remove(flying, index)
       end
     end)
 
-    table.insert(physicsParts, part)
+    table.insert(flying, part)
 
     part.AssemblyLinearVelocity = originCFrame:VectorToWorldSpace(part.AssemblyLinearVelocity)
 

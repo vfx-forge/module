@@ -27,6 +27,14 @@ type Active = {
 }
 
 local activeShakes: { Active } = {}
+
+-- whether the clock runs under a reel its host is scrubbing rather than
+-- playing
+local function stilled(timeline: clock.Clock): boolean
+  local reel = timeline.reel
+
+  return reel ~= nil and not reel.live
+end
 local steps: { scheduler.Handle } = {}
 
 -- the hooks game code reads the shake through, which keep the camera unwritten
@@ -113,10 +121,15 @@ local function advance(camera: any): (CFrame, { thread }?)
       continue
     end
 
+    table.insert(stillActive, active)
+
+    -- one under a reel its host scrubs holds where it is and moves nothing
+    if stilled(active.timeline) then
+      continue
+    end
+
     totalPos += pos
     totalRot *= CFrame.Angles(rot.X, rot.Y, rot.Z)
-
-    table.insert(stillActive, active)
   end
 
   activeShakes = stillActive
@@ -338,6 +351,11 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   end
 
   lifetime.wait(scope, attrs.EmitDelay)
+
+  -- only play shakes the view: a shake a scrub reaches does nothing
+  if stilled(scope.clock) then
+    return
+  end
 
   lifetime.speed(scope, attrs.Speed)
 

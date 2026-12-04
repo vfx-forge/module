@@ -23,6 +23,7 @@ local retime = require("@mod/retime")
 local resize = require("@mod/resize")
 local recolor = require("@mod/recolor")
 local utility = require("@mod/utility")
+local adapters = require("@mod/adapters")
 local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
@@ -375,21 +376,56 @@ function api.restoreAttributes(obj: Instance, shallow: boolean?)
   end
 end
 
+type EnableOptions = { reel: scheduler.Reel?, seed: number? }
+
+-- the emit that holds an emitter switched on under a reel, whose TimeScale
+-- stands still while the reel is not live, until it is switched again
+local HELD: { [Instance]: lifetime.emit } = {}
+
 -- an emitter or beam a custom effect classifies is that effect's, switched
 -- through its row like any other. an emitter switched on here wears the tag
 -- that says it emits by itself, so an emit plays over it and leaves it on
 -- (enabled_effects.emitsOver), and switched off it loses it. tags replicate,
 -- so a server's enable counts for a client's emit
-local function setEnabled(obj: Instance, enabled: boolean)
+local function setEnabled(obj: Instance, enabled: boolean, options: EnableOptions?)
   local module = registry.of(obj)
 
   if module == Particle or module == Particle2D then
+    local held = HELD[obj]
+
+    if held ~= nil then
+      HELD[obj] = nil
+      lifetime.clear(held)
+    end
+
     (obj :: any).Enabled = enabled
 
     if enabled then
       obj:AddTag(utility.ENABLED_VFX_TAG)
     else
       obj:RemoveTag(utility.ENABLED_VFX_TAG)
+    end
+
+    local reel = if options ~= nil then options.reel else nil
+
+    if enabled and reel ~= nil and module == Particle then
+      local emit = lifetime.emit(nil, reel.clock)
+      local fx = lifetime.effect(emit, 0, nil)
+
+      adapters.particle(fx, obj, (obj :: any).TimeScale)
+      HELD[obj] = emit
+
+      -- a copy destroyed while still on takes its hold with it
+      lifetime.hold(
+        fx,
+        obj.Destroying:Connect(function()
+          if HELD[obj] == emit then
+            HELD[obj] = nil
+          end
+
+          lifetime.clear(emit)
+        end)
+      )
     end
 
     return
@@ -400,14 +436,27 @@ local function setEnabled(obj: Instance, enabled: boolean)
     return
   end
 
-  runtime().enabled_effects.switch(obj, enabled)
+  runtime().enabled_effects.switch(obj, enabled, options)
 end
 
-function api.enable(obj: Instance)
-  setEnabled(obj, true)
+-- switched on under a reel, each loop under `obj` ticks only in its frames,
+-- each drawing from a seed of its own drawn from `options.seed`
+function api.enable(obj: Instance, options: EnableOptions?)
+  local reel = if options ~= nil then options.reel else nil
+  local seeds = if options ~= nil and options.seed ~= nil then Random.new(options.seed) else nil
+
+  local function optionsOf(): EnableOptions?
+    if reel == nil and seeds == nil then
+      return nil
+    end
+
+    return { reel = reel, seed = if seeds ~= nil then seeds:NextInteger(1, 2 ^ 31 - 1) else nil }
+  end
+
+  setEnabled(obj, true, optionsOf())
 
   for _, v in obj:GetDescendants() do
-    setEnabled(v, true)
+    setEnabled(v, true, optionsOf())
   end
 end
 

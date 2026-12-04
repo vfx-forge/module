@@ -50,10 +50,13 @@ end
 -- only. every write goes through a writer, so of two emits of one emitter
 -- the owner's TimeScale and clock are what the emitter runs at, and the last
 -- to leave puts the authored back. the rows are joined once the speed is
--- above 1 or another emit holds them, so a lone emit at 1 writes none.
+-- above 1 or another emit holds them, so a lone emit at 1 writes none. under
+-- a reel that is not live the engine's time stands still, since the reel's
+-- frames run without it, and the TimeScale goes back once it is live again.
 -- answers what sets the authored TimeScale
 function adapters.particle(scope: lifetime.effect, obj: any, authored: number): (authored: number) -> ()
   local timeline = scope.clock
+  local reel = timeline.reel
 
   -- a NaN or infinite one falls back to what the emitter has, or to 1
   if not numeric_common.finite(authored) then
@@ -73,7 +76,8 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
   end
 
   local function apply()
-    local total = math.min(authored, 1) * clock.factorOf(timeline)
+    local still = reel ~= nil and not reel.live
+    local total = if still then 0 else math.min(authored, 1) * clock.factorOf(timeline)
 
     lifetime.set(timeScale, math.min(total, 1))
 
@@ -124,6 +128,10 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
 
   lifetime.hold(scope, clock.watch(timeline, apply))
 
+  if reel ~= nil then
+    lifetime.hold(scope, reel.liveChanged:Connect(apply))
+  end
+
   return function(value: number)
     if not numeric_common.finite(value) then
       return
@@ -164,10 +172,12 @@ end
 -- is done with
 function adapters.sound(scope: lifetime.effect, clone: any, authored: number): ((authored: number) -> (), () -> ())
   local timeline = scope.clock
+  local reel = timeline.reel
   local paused = false
 
+  -- a reel that is not live runs without the engine's time, so it pauses too
   local function apply()
-    local factor = clock.factorOf(timeline)
+    local factor = if reel ~= nil and not reel.live then 0 else clock.factorOf(timeline)
 
     if factor == 0 then
       -- only what plays is paused, so only that is resumed, a sound that has
@@ -190,7 +200,16 @@ function adapters.sound(scope: lifetime.effect, clone: any, authored: number): (
 
   apply()
 
-  local stop = clock.watch(timeline, apply)
+  local unwatch = clock.watch(timeline, apply)
+  local live = if reel ~= nil then reel.liveChanged:Connect(apply) else nil
+
+  local function stop()
+    unwatch()
+
+    if live ~= nil then
+      live:Disconnect()
+    end
+  end
 
   lifetime.hold(scope, stop)
 

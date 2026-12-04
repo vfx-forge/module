@@ -1,8 +1,16 @@
+local attr = require("@mod/attributes")
 local clock = require("@mod/clock")
 local harness = require("@tests/harness")
+local effects = require("@srv/effects")
+local utility = require("@mod/utility")
+local emitters = require("@root/emitters")
 local lifetime = require("@mod/lifetime")
+local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
+local enabled_effects = require("@srv/enabled_effects")
 local test, expect = harness.test, harness.expect
+
+local debris = require("@root/play/shockwave_debris")
 
 local function effectUnder(reel: scheduler.Reel)
   return lifetime.effect(lifetime.emit(nil, reel.clock), 0, nil)
@@ -184,6 +192,120 @@ harness.suite(function()
       reel.destroy()
 
       expect(math.abs(reel.now - 0.3) < 1e-9).toBe(true)
+    end)
+  end)
+
+  harness.describe("what plays under a reel", function()
+    test("an enabled loop under a reel ticks only on reel frames", function()
+      local tags = game:GetService("CollectionService")
+      local getTagged = tags.GetTagged
+      local placed, moved, dispatch = enabled_effects.placed, enabled_effects.moved, emitters.dispatch
+      local scope = {}
+      local ticks = 0
+
+      tags.GetTagged = function()
+        return {}
+      end
+
+      enabled_effects.placed = function()
+        return true
+      end
+
+      enabled_effects.moved = function()
+        return {} :: any
+      end
+
+      emitters.dispatch = function(_obj: any, _fx: any, _shared: any, _effect: any, constant: boolean?)
+        if constant then
+          ticks += 1
+        end
+      end
+
+      registry.clear()
+      registry.configure({ query = harness.query })
+      harness.reset()
+      registry.register({
+        id = "ticks",
+        display = { name = "ticks", order = 10 },
+        classifier = "Model",
+        constant = true,
+        attributes = {},
+        properties = {},
+        emit = function() end,
+      })
+      effects.init({ setup = true } :: any)
+      enabled_effects.init(scope, effects)
+
+      local reel = scheduler.reel()
+      local model = harness.make("Model")
+
+      -- past the interval every frame, so every frame ticks
+      model:SetAttribute("Rate", 20)
+      attr.cache(model)
+
+      local ok, err = pcall(function()
+        enabled_effects.switch(model, true, { reel = reel, seed = 3 })
+
+        for _ = 1, 6 do
+          scheduler.frame(0.1)
+        end
+
+        expect(ticks).toBe(0)
+
+        for _ = 1, 6 do
+          reel.frame(0.1)
+        end
+
+        expect(ticks).toBe(6)
+      end)
+
+      enabled_effects.switch(model, false)
+      enabled_effects.clear()
+      reel.destroy()
+      utility.cleanupScope(scope)
+
+      tags.GetTagged = getTagged
+      enabled_effects.placed, enabled_effects.moved, emitters.dispatch = placed, moved, dispatch
+
+      if not ok then
+        error(err, 0)
+      end
+    end)
+
+    test("debris under a reel steps physics only in reel frames", function()
+      local stepPhysics = debris.stepPhysics
+      local plugin = utility.PLUGIN_CONTEXT
+      local stepped = {}
+
+      utility.PLUGIN_CONTEXT = true
+
+      debris.stepPhysics = function(deltaTime: number, parts: { BasePart })
+        table.insert(stepped, #parts)
+      end
+
+      local reel = scheduler.reel()
+      local part = harness.make("Part", harness.make("Model"))
+
+      local ok, err = pcall(function()
+        table.insert(debris.physicsOf(reel), part :: any)
+
+        scheduler.frame(0.1)
+
+        expect(stepped).toEqual({})
+
+        reel.frame(0.1)
+        reel.frame(0.1)
+
+        expect(stepped).toEqual({ 1, 1 })
+      end)
+
+      reel.destroy()
+      utility.PLUGIN_CONTEXT = plugin
+      debris.stepPhysics = stepPhysics
+
+      if not ok then
+        error(err, 0)
+      end
     end)
   end)
 end)

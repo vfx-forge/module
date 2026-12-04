@@ -212,6 +212,36 @@ harness.suite(function()
     end)
   end)
 
+  harness.describe("the particle adapter under a reel", function()
+    test(
+      "a particle under a reel that is not live is held at TimeScale 0 and gets its authored scale back when it goes live",
+      function()
+        local reel = scheduler.reel()
+        local emit = lifetime.emit(nil, reel.clock)
+        local fx = lifetime.effect(emit, 0, nil)
+        local obj = emitter()
+
+        reel.setLive(false)
+        adapters.particle(fx, obj, 0.8)
+
+        expect(obj.TimeScale).toBe(0)
+
+        reel.setLive(true)
+
+        expect(obj.TimeScale).toBe(0.8)
+
+        reel.setLive(false)
+
+        expect(obj.TimeScale).toBe(0)
+
+        lifetime.clear(emit)
+        reel.destroy()
+
+        expect(obj.TimeScale).toBe(1)
+      end
+    )
+  end)
+
   harness.describe("the particle adapter with a neighbor", function()
     test("an emit at 1 joining while another holds the rows retimed leaves them to follow its own speed", function()
       local first, a = effect()
