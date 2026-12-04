@@ -1151,6 +1151,43 @@ local function blankLead(queue: { any }): boolean
   return false
 end
 
+-- a stored lane opening on such a tween, that tween read as chained from where
+-- the row rests, as an old-format tween naming no start is. one whose end is
+-- not of the rest's type is left as it is, since a lerp between the two would
+-- throw
+local function chainedLead(queue: { any }, rest: any): { any }
+  if rest == nil or not blankLead(queue) then
+    return queue
+  end
+
+  for i, m in queue do
+    if m.kind == "delay" or modifiers.BASE_KINDS[m.kind] then
+      continue
+    end
+
+    const finish = m.finish
+    const kind = if finish == nil
+      then nil
+      elseif value.isLit(finish) then typeof(finish.v)
+      elseif value.isDraw(finish) then typeof(finish.a)
+      else nil
+
+    if m.partial ~= nil or kind ~= typeof(rest) then
+      return queue
+    end
+
+    const out = table.clone(queue)
+    const fixed = table.clone(m)
+
+    fixed.chain = true
+    out[i] = fixed
+
+    return out
+  end
+
+  return queue
+end
+
 -- a lane's entries with the two old-format rewrites applied: an effect-owned
 -- start becomes a half quad, and a half quad is completed from the default. nil
 -- when the lane cannot be completed at all, which is a lane that says nothing
@@ -1392,6 +1429,11 @@ local function buildNow(
       end
 
       local entries = if authored then completed(queue, framed, seeded, lead, fillStart, fillFinish, footing) else queue
+
+      if authored and framed and entries ~= nil then
+        entries = chainedLead(entries, footing)
+      end
+
       local event = lane ~= "start" and lane ~= "end"
 
       -- a lane the format could complete and that does not open on a blank

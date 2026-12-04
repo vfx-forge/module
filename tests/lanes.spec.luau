@@ -393,8 +393,35 @@ harness.suite(function()
       expect(track.at(0)).toBe(0)
     end)
 
-    test("an authored lane opening on a tween with no start and no chain warns once and is skipped", function()
-      local blank = { kind = "tween", chain = false, duration = 1, finish = value.lit(1) }
+    -- a controller's TimeScale stored so read 1 for its whole life and warned
+    test("an authored lane opening on a tween with no start and no chain runs it from where the row rests", function()
+      local blank = { kind = "tween", chain = false, duration = 2, finish = value.lit(0.2) }
+      local track
+
+      local warnings = harness.captureWarnings(function()
+        track = built({ start = { blank } }, 1, 5, nil)
+      end)
+
+      expect(#warnings).toBe(0)
+      expect(track.has("start")).toBe(true)
+      expect(track.animated).toBe(true)
+      expect(near(track.at(0), 1)).toBe(true)
+      expect(near(track.at(1), 0.6)).toBe(true)
+      expect(near(track.at(2), 0.2)).toBe(true)
+      expect(near(track.at(4), 0.2)).toBe(true)
+    end)
+
+    test("one led by a delay runs from the rest once the delay is out, and a tween after it as stored", function()
+      local blank = { kind = "tween", chain = false, duration = 1, finish = value.lit(0) }
+      local track = built({ start = { delay(1), blank, tween(0, 3, 1) } }, 2, 5, nil)
+
+      expect(near(track.at(0.5), 2)).toBe(true)
+      expect(near(track.at(1.5), 1)).toBe(true)
+      expect(near(track.at(2.5), 1.5)).toBe(true)
+    end)
+
+    test("one whose end is not of the rest's type warns once and is skipped", function()
+      local blank = { kind = "tween", chain = false, duration = 1, finish = value.lit(Vector3.one) }
       local track
 
       local warnings = harness.captureWarnings(function()
