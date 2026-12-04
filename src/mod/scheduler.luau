@@ -59,6 +59,10 @@ export type Reel = {
   live: boolean,
   liveChanged: GoodSignal.Signal<boolean>,
 
+  -- fired as it is destroyed, before its steps let go, so what was emitted
+  -- under it is cleared rather than left standing
+  destroying: GoodSignal.Signal<>,
+
   frame: (deltaTime: number) -> (),
   setLive: (live: boolean) -> (),
   destroy: () -> (),
@@ -469,6 +473,7 @@ function scheduler.reel(): Reel
     now = 0,
     live = true,
     liveChanged = GoodSignal.new(),
+    destroying = GoodSignal.new(),
 
     frame = function(deltaTime: number)
       if passing then
@@ -509,6 +514,7 @@ function scheduler.reel(): Reel
         return
       end
 
+      reel.destroying:Fire()
       reels[reel] = nil
       reelCount -= 1
 
@@ -521,6 +527,7 @@ function scheduler.reel(): Reel
       end
 
       reel.liveChanged:DisconnectAll()
+      reel.destroying:DisconnectAll()
     end,
   }
 

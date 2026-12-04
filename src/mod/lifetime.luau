@@ -201,6 +201,10 @@ local SEED_MAX = 2 ^ 31 - 1
 -- always did
 local SEEDS = Random.new()
 
+-- the root emits made under each reel, cleared as it is destroyed: a reel never
+-- stepped again would leave what they put up standing where it stopped
+local UNDER_REEL: { [scheduler.Reel]: { [emit]: boolean } } = {}
+
 local function trace(err: any)
   if err == HALT or lazy.refused(err) then
     return err
@@ -230,6 +234,29 @@ function lifetime.emit(parent: emit?, above: clock.Clock?, seed: number?): emit
   if parent then
     parent.pending += 1
     table.insert(parent.children, emit)
+  end
+
+  local reel = emit.clock.reel
+
+  if parent == nil and reel ~= nil then
+    local emits = UNDER_REEL[reel]
+
+    if emits == nil then
+      emits = {}
+      UNDER_REEL[reel] = emits
+
+      reel.destroying:Connect(function()
+        UNDER_REEL[reel] = nil
+
+        for each in emits :: { [emit]: boolean } do
+          if not each.cleared then
+            lifetime.clear(each)
+          end
+        end
+      end)
+    end
+
+    emits[emit] = true
   end
 
   return emit

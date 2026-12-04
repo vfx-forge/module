@@ -160,6 +160,23 @@ harness.suite(function()
       expect(late.Connected).toBe(false)
     end)
 
+    test("destroying a reel clears every emit made under it", function()
+      local reel = scheduler.reel()
+      local fx = effectUnder(reel)
+      local done = effectUnder(reel)
+      local released = false
+
+      lifetime.hold(fx, function()
+        released = true
+      end)
+
+      lifetime.clear(done.emit)
+      reel.destroy()
+
+      expect(fx.emit.cleared).toBe(true)
+      expect(released).toBe(true)
+    end)
+
     test("a reel frame inside a pass is refused", function()
       local reel = scheduler.reel()
       local ran = false
