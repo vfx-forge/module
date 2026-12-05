@@ -63,10 +63,6 @@ const LOOK = {
   "Texture",
   "ZOffset",
   "Orientation",
-  "FlipbookLayout",
-  "FlipbookMode",
-  "FlipbookFramerate",
-  "FlipbookStartRandom",
   "WindAffectsDrag",
   "Acceleration",
   "Drag",
@@ -222,21 +218,16 @@ const function directionOf(velocity: vector, speed: number, launched: vector): v
 end
 
 -- whether every particle an emitter makes can be drawn and placed here: a 3D
--- emitter whose flipbook, if any, does not start every particle at its first
--- frame, which a particle born partway through its life could not pick up
+-- emitter with no flipbook. one that starts each particle at its first frame
+-- cannot be picked up partway through a life, and the engine draws a Random
+-- or StartRandom one's frame afresh at every Emit, so a particle shown again
+-- each frame of a drag would flicker through cells
 function rebirth.predictable(obj: any): boolean
   if typeof(obj) ~= "Instance" or not obj:IsA("ParticleEmitter") then
     return false
   end
 
-  if obj.FlipbookLayout == Enum.ParticleFlipbookLayout.None then
-    return true
-  end
-
-  const mode = obj.FlipbookMode
-
-  return mode == Enum.ParticleFlipbookMode.Random
-    or (mode == Enum.ParticleFlipbookMode.Loop and obj.FlipbookStartRandom)
+  return obj.FlipbookLayout == Enum.ParticleFlipbookLayout.None
 end
 
 -- the particles an emitter makes under a reel, drawn by Forge from `random`
