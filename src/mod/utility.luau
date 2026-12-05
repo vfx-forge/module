@@ -5,6 +5,7 @@ local PhysicsService = game:GetService("PhysicsService")
 
 local attr = require("@mod/attributes")
 local mods = require("@mod/mods")
+local guard = require("@mod/guard")
 local legacy_mods = require("@mod/legacy_mods")
 local curves = require("@mod/curves")
 local logger = require("@mod/logger")
@@ -97,10 +98,11 @@ function utility.setCollisionGroups(groups)
   end
 end
 
--- the engine's Clone answers nil for an instance whose Archivable is false
+-- the engine's Clone answers nil for an instance whose Archivable is false.
+-- a guarded host's copy holds no script (guard.strip)
 function utility.clone<T>(inst: T & Instance): T
   if inst.Archivable then
-    return inst:Clone()
+    return guard.disarm(inst:Clone())
   end
 
   inst.Archivable = true
@@ -113,7 +115,7 @@ function utility.clone<T>(inst: T & Instance): T
     error(clone, 0)
   end
 
-  return clone
+  return guard.disarm(clone)
 end
 
 function utility.lerp(a: number, b: number, t: number)

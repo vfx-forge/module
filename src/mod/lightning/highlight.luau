@@ -1,3 +1,4 @@
+const guard = require("@mod/guard")
 const lifetime = require("@mod/lifetime")
 
 const cores = require("@mod/lightning/cores")
@@ -20,7 +21,7 @@ const highlight = {}
 -- one per emit, so a Count of 3 takes one of the 31 Highlights the engine draws at once, not three
 function highlight.make(scope: lifetime.effect, template: Highlight, bolts: number): Cover
   const model = cores.model(scope)
-  const made = lifetime.hold(scope, template:Clone())
+  const made = lifetime.hold(scope, guard.disarm(template:Clone()))
 
   for _, tag in made:GetTags() do
     made:RemoveTag(tag)

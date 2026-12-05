@@ -1,6 +1,7 @@
 local RunService = game:GetService("RunService")
 local ContentProvider = game:GetService("ContentProvider")
 
+local guard = require("@mod/guard")
 local logger = require("@mod/logger")
 local pool = require("@srv/pool")
 local containers = require("@srv/containers")
@@ -65,7 +66,9 @@ frame_store.engine = {
     return count
   end,
   clone = function(instance: Instance): Instance?
-    return instance:Clone()
+    const copy = instance:Clone()
+
+    return if copy ~= nil then guard.disarm(copy) else nil
   end,
   -- loads what the parts hold off the frame, calling `each` as each asset settles and `done` once all have
   preload = function(parts: { Instance }, each: (id: string) -> (), done: () -> ())
@@ -656,7 +659,8 @@ function frame_store.lend(set: Set, index: number): Instance?
     return material
   end
 
-  const copy = material:Clone() :: any
+  -- the lent copy may have been moved through a sandbox and filled there
+  const copy = guard.disarm(material:Clone()) :: any
 
   copy.EmissiveStrength = frame.strength
   copy.EmissiveTint = frame.tint

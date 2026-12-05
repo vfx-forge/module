@@ -1,3 +1,4 @@
+local guard = require("@mod/guard")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local scheduler = require("@mod/scheduler")
@@ -442,7 +443,7 @@ end
 
 -- a new copy, at the rest a released one is left at
 local function copyOf(source: Instance)
-  local inst = pool.engine.fromExisting(source)
+  local inst = guard.disarm(pool.engine.fromExisting(source))
 
   counts.made += 1
   strip(inst)
@@ -607,7 +608,8 @@ const function cloneWithout(source: Instance)
     end
   end
 
-  return copy
+  -- once every reference is pointed, which pairs children by count
+  return guard.disarm(copy)
 end
 
 const function same(a: { Instance }, b: { Instance })
@@ -920,6 +922,10 @@ finish = function(inst: Instance, record: Taken)
 
   pool.engine.settle(inst)
   strip(inst)
+
+  -- a sandbox the copy was moved through while out stamped it, and code
+  -- could fill it again here for the next take
+  guard.disarm(inst)
 
   -- a free copy names nothing of the use it was let go from, such as a beam
   -- still naming a destroyed piece's attachments; a take dresses them back

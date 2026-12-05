@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local lazy = require("@mod/lazy")
 local clock = require("@mod/clock")
+local guard = require("@mod/guard")
 local logger = require("@mod/logger")
 local retime = require("@mod/retime")
 local resize = require("@mod/resize")
@@ -63,7 +64,11 @@ local ServerContext = utility.SERVER_CONTEXT
 -- `step`, for a deferred init: called between batches of the place's
 -- enabled instances as it reads their kinds, a host's pace step that may
 -- wait a frame and answers whether to stop
-type params = { discover: boolean?, step: (() -> boolean)? }
+-- `guard`, for a host whose runtime holds more rights than code that can
+-- change what it plays, as the plugin's does beside sandboxed effects: no
+-- copy it makes holds a script or a sandbox, and no write it makes reaches a
+-- property a script may not write (@mod/guard). once on, it stays on
+type params = { discover: boolean?, step: (() -> boolean)?, guard: boolean? }
 
 local api = {}
 
@@ -161,6 +166,10 @@ local function deferredInit(step: (() -> boolean)?): { string }
 end
 
 function api.init(params: params?)
+  if params ~= nil and params.guard == true then
+    guard.on = true
+  end
+
   if api.setup then
     return
   end

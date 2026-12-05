@@ -1,3 +1,4 @@
+const guard = require("@mod/guard")
 const lifetime = require("@mod/lifetime")
 
 const cores = require("@mod/lightning/cores")
@@ -40,7 +41,7 @@ end
 
 -- the lightning drives a clone as a plain instance, so no tag of a loop or a custom effect goes with it
 const function copy(child: Instance): any
-  const made = child:Clone()
+  const made = guard.disarm(child:Clone())
 
   strip(made)
 

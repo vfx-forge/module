@@ -1,3 +1,4 @@
+const guard = require("@mod/guard")
 const lifetime = require("@mod/lifetime")
 
 const cores = require("@mod/lightning/cores")
@@ -44,6 +45,7 @@ function nested.host(
     const copy = child:Clone()
 
     if copy then
+      guard.disarm(copy)
       copy.Parent = host
     end
   end
