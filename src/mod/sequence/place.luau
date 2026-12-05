@@ -166,11 +166,16 @@ function place.quiet(copy: Instance)
   end
 end
 
--- how long a held copy takes to fade once switched off, in seconds
+-- how long a held copy takes to fade once switched off, in seconds: the
+-- longest lifetime of the emitters in it, itself included
 function place.fadeOf(copy: Instance): number
+  const list = copy:GetDescendants()
+
   local longest = FADE_MIN
 
-  for _, inst in copy:GetDescendants() do
+  table.insert(list, copy)
+
+  for _, inst in list do
     if inst:IsA("ParticleEmitter") then
       longest = math.max(longest, inst.Lifetime.Max)
     end

@@ -84,5 +84,21 @@ harness.suite(function()
       expect(near(place.rootAt(mainSpot, toRoot, nil, 0), moved)).toBe(true)
       expect(near(secondSpot, moved * studio:Inverse() * secondHome)).toBe(true)
     end)
+
+    test("a held copy fades by the longest lifetime in it, its own included", function()
+      const lone = harness.make("ParticleEmitter") :: ParticleEmitter
+      const folder = harness.make("Folder")
+      const inner = harness.make("ParticleEmitter", folder) :: ParticleEmitter
+      const long = harness.make("ParticleEmitter") :: ParticleEmitter
+
+      lone.Lifetime = NumberRange.new(1, 3)
+      inner.Lifetime = NumberRange.new(0.2, 2)
+      long.Lifetime = NumberRange.new(5, 40)
+
+      expect(place.fadeOf(lone)).toBe(3)
+      expect(place.fadeOf(folder)).toBe(2)
+      expect(place.fadeOf(long)).toBe(10)
+      expect(place.fadeOf(harness.make("Folder"))).toBe(0.5)
+    end)
   end)
 end)
