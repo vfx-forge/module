@@ -256,6 +256,9 @@ do
     FindFirstAncestorOfClass = function()
       return nil
     end,
+
+    -- sdk/workers takes its Actor template off the script's folder at load; no spec starts a pool
+    Parent = { worker = {} },
   }
 
   -- the camera the shake reads and writes, a plain table a spec can move, with
@@ -416,6 +419,16 @@ function harness.rendered(deltaTime: number?)
     step(deltaTime or 0)
   end
 end
+
+-- lune has no DescendantAdded, which containers.root connects on the part it makes to lock what lands under it. the
+-- stand in never fires: nothing here is a custom effect adding parts under the root
+roblox.implementProperty("Instance", "DescendantAdded", function()
+  return {
+    Connect = function()
+      return { Disconnect = function() end, Connected = true }
+    end,
+  }
+end)
 
 -- lune has no Beam:SetTextureOffset. the stand in keeps every call, in order,
 -- so a spec can say what a beam was handed

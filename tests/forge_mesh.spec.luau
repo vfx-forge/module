@@ -1465,11 +1465,12 @@ harness.suite(function()
         const spawn = particle_motion.spawn
         local drawn = 0
 
-        -- the shape draws an unseeded point from a generator of its own
-        particle_motion.spawn = function(origin: CFrame, size: Vector3, config: any, rng: Random)
+        -- the effect's generator is seeded by its emit, which draws a seed of its own each run, so the shape
+        -- is handed one seeded by the spawn's count instead, and its point is drawn the same in both modes
+        particle_motion.spawn = function(origin: CFrame, size: Vector3, config: any)
           drawn += 1
 
-          return spawn(origin, size, config, rng, drawn)
+          return spawn(origin, size, config, Random.new(drawn), drawn)
         end
 
         const ok, err = pcall(seeding, function()
