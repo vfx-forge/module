@@ -4,7 +4,8 @@ const keys = require("@mod/sequence/keys")
 const place = require("@mod/sequence/place")
 
 -- the game's own move toward `target`, the pivot the keys want at `frame`;
--- `last` is true on exactly one call, the first at or past the last key
+-- `last` is true on the first call at or past the last key, once a play and
+-- once a lap on a looped track
 export type Mover = (model: Instance, target: CFrame, frame: number, last: boolean) -> ()
 
 export type Movement = "auto" | "none" | Mover

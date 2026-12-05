@@ -367,7 +367,7 @@ export function cacheAttributes(obj: Instance, shallow: boolean): void;
 export function restoreAttributes(obj: Instance, shallow?: boolean): void;
 
 /**
- * The game's own move of a rig's model or a keyed part's clone, called each frame instead of moving it: target is the pivot the keys want at frame, and last is true on exactly one call, the first at or past the last key.
+ * The game's own move of a rig's model or a keyed part's clone, called each frame instead of moving it: target is the pivot the keys want at frame, and last is true on the first call at or past the last key: once a play, and once a lap on a looped track.
  */
 export type SequenceMover = (model: Instance, target: CFrame, frame: number, last: boolean) => void;
 
