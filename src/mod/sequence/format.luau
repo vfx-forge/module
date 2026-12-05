@@ -43,6 +43,10 @@ format.SAVES = "ForgeAnimSaves"
 format.EVENTS = "Events"
 format.EFFECTS = "Effects"
 
+-- the attribute that marks a Model under Effects as a rig's stand-in, apart
+-- from one standing in for any other model of the same name
+format.RIG_HOLDER = "VFXForgeRig"
+
 format.RIG = "rig"
 format.WORLD = "world"
 

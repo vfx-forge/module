@@ -106,8 +106,9 @@ end
 
 -- an export as the sequencer writes it now, with no rig copy: a held Beam
 -- at frame 2 on a stand-in of Attacker's left grip under Effects, its other
--- end on a stand-in of the right hand's tip there
-const function heldOutside(): Instance
+-- end on a stand-in of the right hand's tip there. unmarked, the holder
+-- stands in for some other model named Attacker
+const function heldOutside(marked: boolean): (Instance, Attachment)
   const root = named("Folder", "Export")
   const sequence = row(root, "Folder", "Seq", { version = 1, fps = 60, length = 30 })
   const group = row(sequence, "Folder", "Attacker", { kind = "rig", order = 1, rest = CFrame.new() })
@@ -115,6 +116,10 @@ const function heldOutside(): Instance
   row(group, "Folder", "Arc", { kind = "clip", order = 1, frame = 2, tag = "VFXForgeItem_arc", mode = "hold" })
 
   const holder = named("Model", "Attacker", named("Folder", "Effects", root))
+
+  if marked then
+    holder:SetAttribute("VFXForgeRig", true)
+  end
   const grip = named("Attachment", "Grip", named("Part", "LeftHand", holder)) :: Attachment
   const tip = named("Attachment", "Tip", named("Part", "RightHand", holder)) :: Attachment
   const beam = named("Beam", "Arc", grip) :: Beam
@@ -125,7 +130,7 @@ const function heldOutside(): Instance
   beam.Attachment0 = grip
   beam.Attachment1 = tip
 
-  return root
+  return root, tip
 end
 
 harness.suite(function()
@@ -234,7 +239,7 @@ harness.suite(function()
             disable = function() end,
           }
 
-          const handle = player.new(heldOutside(), host):Play({
+          const handle = player.new((heldOutside(true)), host):Play({
             origin = CFrame.new(),
             rigs = { Attacker = { model = model } },
           })
@@ -263,6 +268,50 @@ harness.suite(function()
 
           expect(hand:FindFirstChild("Tip")).toBe(existing)
         end
+      end)
+
+      -- selene: allow(unscoped_variables, incorrect_standard_library_use)
+      Instance = constructor
+
+      if not ok then
+        error(err, 0)
+      end
+    end)
+
+    test("leave a stand-in under Effects named like a rig but not marked as its holder", function()
+      const constructor = Instance
+
+      -- selene: allow(unscoped_variables, incorrect_standard_library_use)
+      Instance = harness.datatypes.Instance
+
+      const ok, err = pcall(function()
+        const model = rigOf("Character", { "LeftHand" })
+        const hand = named("Part", "RightHand", model)
+        const root, tip = heldOutside(false)
+        local copy: Beam? = nil
+
+        const host = {
+          setup = true,
+          emit = function() end,
+          enable = function(inst: Instance)
+            copy = inst :: Beam
+          end,
+          disable = function() end,
+        }
+
+        const handle = player.new(root, host):Play({ origin = CFrame.new(), rigs = { Attacker = { model = model } } })
+
+        scheduler.start()
+
+        for _ = 1, 10 do
+          harness.render(1 / 60)
+        end
+
+        scheduler.stop()
+
+        expect((copy :: Beam).Attachment1).toBe(tip)
+        expect(hand:FindFirstChild("Tip")).toBe(nil)
+        handle:Clear()
       end)
 
       -- selene: allow(unscoped_variables, incorrect_standard_library_use)

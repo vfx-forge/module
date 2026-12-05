@@ -294,15 +294,15 @@ const function resolve(
     end
   end
 
-  -- the Model under Effects named for a rig stands in for it: the followed
-  -- effects and the references into the rig sit along its paths there
+  -- the Model under Effects marked and named for a rig stands in for it: the
+  -- followed effects and the references into the rig sit along its paths there
   const effects = scope:FindFirstChild(format.EFFECTS)
 
   if effects then
     for _, holder in effects:GetChildren() do
       const group = rigNamed[holder.Name]
 
-      if group and holder:IsA("Model") then
+      if group and holder:IsA("Model") and holder:GetAttribute(format.RIG_HOLDER) == true then
         rigCopies[holder] = group
       end
     end
