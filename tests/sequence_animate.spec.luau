@@ -27,6 +27,8 @@ type Options = {
   real: boolean?,
   owner: string?,
   replicated: Fake?,
+  -- ids the game may not use: their tracks never get a Length
+  refused: { [number]: boolean }?,
 }
 
 const function fake(): Fake
@@ -87,6 +89,10 @@ const function hostOf(given: Options?): (any, { Call }, { Call })
 
   const function load(model: Model, id: number): any
     const track = fake()
+
+    if opts.refused and opts.refused[id] then
+      track.Length = 0
+    end
 
     table.insert(loads, { model = model, id = id, track = track })
 
@@ -471,6 +477,84 @@ harness.suite(function()
         :Clear()
 
       expect(#localLoads).toBe(1)
+    end)
+
+    test("a loaded driver that gets no Length in 3 s warns, goes, and the sequence runs on its own clock", function()
+      const host, loads = hostOf({ refused = { [123] = true } })
+
+      local handle: player.Handle
+      local fired: { boolean } = {}
+
+      const early = harness.captureWarnings(function()
+        handle = player.new(exported({ { "notk", { animation_id = 123 } } }), host):Play({
+          origin = CFrame.new(),
+          rigs = { notk = { model = harness.make("Model") } },
+        })
+        fired = hits(handle)
+        frames(170)
+      end)
+
+      const track = loads[1].track :: Fake
+
+      -- held at the start, waiting for it
+      expect(#early).toBe(0)
+      expect(#fired).toBe(0)
+      expect(track.stops).toBe(0)
+
+      const late = harness.captureWarnings(function()
+        frames(20)
+      end)
+
+      expect(#late).toBe(1)
+      expect(string.find(late[1], "rig notk's animation 123 did not load in 3 s", 1, true) ~= nil).toBe(true)
+      expect(track.stops).toBe(1)
+      expect(track.destroyed).toBe(1)
+      expect(track.animationDestroyed).toBe(1)
+      expect(#fired).toBe(0)
+
+      frames(40)
+
+      expect(#fired).toBe(1)
+      expect(handle:IsPlaying()).toBe(true)
+      handle:Clear()
+
+      expect(track.stops).toBe(1)
+    end)
+
+    test("a loaded second rig that gets no Length in 3 s warns and goes, and the driver plays on", function()
+      const host, loads = hostOf({ refused = { [456] = true } })
+
+      local handle: player.Handle
+
+      const warnings = harness.captureWarnings(function()
+        handle =
+          player.new(exported({ { "notk", { animation_id = 123 } }, { "R6", { animation_id = 456 } } }), host):Play({
+            origin = CFrame.new(),
+            rigs = { notk = { model = harness.make("Model") }, R6 = { model = harness.make("Model") } },
+          })
+        frames(190)
+      end)
+
+      const driver, second = loads[1].track :: Fake, loads[2].track :: Fake
+
+      expect(#warnings).toBe(1)
+      expect(string.find(warnings[1], "rig R6's animation 456", 1, true) ~= nil).toBe(true)
+      expect(second.stops).toBe(1)
+      expect(second.destroyed).toBe(1)
+      expect(driver.stops).toBe(0)
+
+      -- gone from the play: a lap does not start it again
+      driver.Looped = true
+      driver.TimePosition = 0.5
+      frames(1)
+      driver.TimePosition = 0.1
+      frames(1)
+
+      expect(second.plays).toBe(1)
+      handle:Clear()
+
+      expect(second.stops).toBe(1)
+      expect(driver.stops).toBe(1)
     end)
   end)
 end)

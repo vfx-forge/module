@@ -68,6 +68,11 @@ const Lent: { [Instance]: number } = {}
 -- between the last lap's marks and the next's in one frame
 const LAP = {} :: timeline.Mark
 
+-- seconds of real time a loaded track has to load before the play gives up
+-- on it: an animation the game may not use is refused after LoadAnimation
+-- answers, and never gets a Length
+const LOAD_GRACE = 3
+
 -- the properties that point at another instance, as the export points them
 -- at its own copies; a joint binds the parts it names, and only a Beam or a
 -- Trail may have an attachment the model lacks added for it
@@ -481,7 +486,7 @@ end
 -- a loaded track and its Animation go once its fade is over, so plays never
 -- pile tracks up on one Animator
 const function release(track: AnimationTrack)
-  const fading = track.IsPlaying
+  const fading = track.IsPlaying and track.Length > 0
   const animation = track.Animation
 
   const function drop()
@@ -561,6 +566,9 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   const loaded: { AnimationTrack } = {}
   const followers: { Follower } = {}
 
+  -- each loaded track with no Length yet, to its rig group
+  const loading: { [AnimationTrack]: format.Group } = {}
+
   for _, group in data.groups do
     if group.kind ~= format.RIG then
       rigs[group] = world
@@ -594,6 +602,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     if made then
       table.insert(loaded, rigTrack :: AnimationTrack)
+      loading[rigTrack :: AnimationTrack] = group
     end
 
     if track == nil and rigTrack then
@@ -635,6 +644,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   const borrowed: { [Instance]: true } = {}
 
   local speed = 1
+  local waited = 0
   local lap = 0
   local done = false
   local ending = false
@@ -1063,8 +1073,54 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
   end
 
+  -- a loaded track that has not loaded within the grace warns, goes, and
+  -- leaves its rig on the sequence's clock, a driver handing over to the
+  -- own clock from the frame it held
+  const function awaitLoads(deltaTime: number)
+    if next(loading) == nil then
+      return
+    end
+
+    waited += deltaTime
+
+    for each, group in loading do
+      if each.Length > 0 then
+        loading[each] = nil
+
+        continue
+      end
+
+      if waited < LOAD_GRACE then
+        continue
+      end
+
+      loading[each] = nil
+      logger.warn(
+        `rig {group.name}'s animation {group.animationId} did not load in {LOAD_GRACE} s, so it follows the sequence's clock: the game's owner must own the animation or have it shared`
+      )
+
+      table.remove(loaded, table.find(loaded, each) :: number)
+      release(each)
+
+      if each == track then
+        state.following = false
+        state.speed = 1
+      end
+
+      for i, follower in followers do
+        if follower.track == each then
+          table.remove(followers, i)
+
+          break
+        end
+      end
+    end
+  end
+
   -- on real time: the track, or the play clock's factor, says how far it went
   const function step(deltaTime: number)
+    awaitLoads(deltaTime)
+
     const seconds = deltaTime * clock.factorOf(playClock)
     local hit: { timeline.Mark }
 
