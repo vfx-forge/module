@@ -60,17 +60,23 @@ function place.worldOf(carrier: Instance?): CFrame
   return if carrier:IsA("Attachment") then carrier.WorldCFrame else (carrier :: BasePart).CFrame
 end
 
--- where the effect sits in its own model, found again in `rig`
-function place.followParent(effect: Instance, rig: Model?): Instance?
+-- where the effect sits in its own model, found again in `rig`. each step of
+-- the path is handed to `lend` with what `rig` holds there, if anything, and
+-- its answer stands for it
+function place.followParent(
+  effect: Instance,
+  rig: Model?,
+  lend: ((step: Instance, parent: Instance, found: Instance?) -> Instance?)?
+): Instance?
   if rig == nil or effect:IsDescendantOf(rig) then
     return effect.Parent
   end
 
-  const names = {}
+  const chain = {}
   local at = effect.Parent
 
   while at and not at:IsA("Model") do
-    table.insert(names, 1, at.Name)
+    table.insert(chain, 1, at)
     at = at.Parent
   end
 
@@ -78,14 +84,20 @@ function place.followParent(effect: Instance, rig: Model?): Instance?
     return nil
   end
 
-  local found: Instance? = rig
+  local found: Instance = rig
 
-  for _, name in names do
-    found = (found :: Instance):FindFirstChild(name)
+  for _, step in chain do
+    local twin = found:FindFirstChild(step.Name)
 
-    if found == nil then
+    if lend then
+      twin = lend(step, found, twin)
+    end
+
+    if twin == nil then
       return nil
     end
+
+    found = twin
   end
 
   return found

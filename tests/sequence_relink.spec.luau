@@ -5,6 +5,9 @@ const player = require("@mod/sequence/player")
 const describe, test, expect = harness.describe, harness.test, harness.expect
 const CFrame = harness.datatypes.CFrame
 
+-- where each grip sits on its hand in the export's rig copy
+const GRIP = CFrame.new(0, -1, 0.25)
+
 const function named(class: string, name: string, parent: Instance?): Instance
   const inst = harness.make(class, parent)
 
@@ -41,8 +44,9 @@ const function gripOf(model: Instance, hand: string): Instance?
 end
 
 -- an export as the sequencer writes it: a held Beam at frame 2 between the
--- rig copy's two grips, inside a stand-in of the hand it follows
-const function exported(): (Instance, Instance)
+-- rig copy's two grips, inside a stand-in of the hand it follows, or on the
+-- rig copy's left grip itself when it sat in the rig in Studio
+const function exported(inRig: boolean): (Instance, Instance)
   const root = named("Folder", "Export")
   const sequence = row(root, "Folder", "Seq", { version = 1, fps = 60, length = 30 })
   const group =
@@ -52,10 +56,16 @@ const function exported(): (Instance, Instance)
 
   const rigCopy = rigOf("Hero", { "LeftHand", "RightHand" })
 
+  for _, hand in { "LeftHand", "RightHand" } do
+    (gripOf(rigCopy, hand) :: Attachment).CFrame = GRIP
+  end
+
   rigCopy.Parent = named("Folder", "Rigs", root)
   rigCopy:AddTag("VFXForgeItem_rig")
 
-  const holder = named("Part", "LeftHand", named("Model", "Hero", named("Folder", "Effects", root)))
+  const holder = if inRig
+    then gripOf(rigCopy, "LeftHand") :: Instance
+    else named("Part", "LeftHand", named("Model", "Hero", named("Folder", "Effects", root)))
   const beam = named("Beam", "Arc", holder) :: Beam
 
   beam:AddTag("VFXForgeItem_arc")
@@ -67,7 +77,7 @@ end
 
 -- the copy the play put out of the Beam on `model`, and the play, to clear
 -- once the copy is read
-const function played(model: Model): (Beam, player.Handle)
+const function played(model: Model, inRig: boolean?): (Beam, player.Handle)
   local copy: Beam? = nil
 
   const host = {
@@ -79,7 +89,8 @@ const function played(model: Model): (Beam, player.Handle)
     disable = function() end,
   }
 
-  const handle = player.new((exported()), host):Play({ origin = CFrame.new(), rigs = { Hero = { model = model } } })
+  const handle =
+    player.new((exported(inRig == true)), host):Play({ origin = CFrame.new(), rigs = { Hero = { model = model } } })
 
   scheduler.start()
 
@@ -118,6 +129,62 @@ harness.suite(function()
       expect(#warnings).toBe(1)
       expect(string.find(warnings[1], "Attachment1 points at RightHand.Grip", 1, true) ~= nil).toBe(true)
       handle:Clear()
+    end)
+
+    test("add the attachments the model lacks under its parts for the play, and take them out after", function()
+      const model = named("Model", "Character") :: Model
+
+      named("Part", "LeftHand", model)
+      named("Part", "RightHand", model)
+
+      const constructor = Instance
+
+      -- selene: allow(unscoped_variables, incorrect_standard_library_use)
+      Instance = harness.datatypes.Instance
+
+      const ok, err = pcall(function()
+        const copy, handle = played(model, true)
+        const left, right = gripOf(model, "LeftHand"), gripOf(model, "RightHand")
+
+        expect(left ~= nil and right ~= nil).toBe(true)
+        expect((left :: Attachment).CFrame).toBe(GRIP)
+        expect((right :: Attachment).CFrame).toBe(GRIP)
+        expect(copy.Parent).toBe(left)
+        expect(copy.Attachment0).toBe(left)
+        expect(copy.Attachment1).toBe(right)
+
+        -- a second play on the same model uses the same ones and keeps them
+        -- until it is over too
+        const again, other = played(model, true)
+        local grips = 0
+
+        for _, child in (model:FindFirstChild("LeftHand") :: Instance):GetChildren() do
+          if child.Name == "Grip" then
+            grips += 1
+          end
+        end
+
+        expect(grips).toBe(1)
+        expect(again.Parent).toBe(left)
+        expect(again.Attachment0).toBe(left)
+
+        handle:Clear()
+
+        expect(gripOf(model, "LeftHand")).toBe(left)
+        expect(gripOf(model, "RightHand")).toBe(right)
+
+        other:Clear()
+
+        expect(gripOf(model, "LeftHand")).toBe(nil)
+        expect(gripOf(model, "RightHand")).toBe(nil)
+      end)
+
+      -- selene: allow(unscoped_variables, incorrect_standard_library_use)
+      Instance = constructor
+
+      if not ok then
+        error(err, 0)
+      end
     end)
   end)
 end)

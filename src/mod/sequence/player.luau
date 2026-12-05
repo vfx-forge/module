@@ -41,6 +41,8 @@ export type Sequence = {
   MovementKeys: (self: Sequence, rig: string) -> { MovementKey },
 }
 
+type Lend = (step: Instance, parent: Instance, found: Instance?) -> Instance?
+
 type Read = {
   data: format.Data,
   plan: timeline.Plan,
@@ -52,22 +54,27 @@ type Read = {
 
 const player = {}
 
+-- every attachment a play added to a mapped model, to the plays still using
+-- it: overlapping plays on one character share one and the last takes it out
+const Lent: { [Instance]: number } = {}
+
 -- between the last lap's marks and the next's in one frame
 const LAP = {} :: timeline.Mark
 
 -- the properties that point at another instance, as the export points them
--- at its own copies; a joint binds the parts it names
+-- at its own copies; a joint binds the parts it names, and only a Beam or a
+-- Trail may have an attachment the model lacks added for it
 const REFERENCES = {
-  { class = "Beam", properties = { "Attachment0", "Attachment1" }, joint = false },
-  { class = "Trail", properties = { "Attachment0", "Attachment1" }, joint = false },
-  { class = "Constraint", properties = { "Attachment0", "Attachment1" }, joint = true },
-  { class = "JointInstance", properties = { "Part0", "Part1" }, joint = true },
-  { class = "WeldConstraint", properties = { "Part0", "Part1" }, joint = true },
-  { class = "NoCollisionConstraint", properties = { "Part0", "Part1" }, joint = false },
-  { class = "ObjectValue", properties = { "Value" }, joint = false },
-  { class = "Highlight", properties = { "Adornee" }, joint = false },
-  { class = "BillboardGui", properties = { "Adornee" }, joint = false },
-  { class = "SurfaceGui", properties = { "Adornee" }, joint = false },
+  { class = "Beam", properties = { "Attachment0", "Attachment1" }, joint = false, lends = true },
+  { class = "Trail", properties = { "Attachment0", "Attachment1" }, joint = false, lends = true },
+  { class = "Constraint", properties = { "Attachment0", "Attachment1" }, joint = true, lends = false },
+  { class = "JointInstance", properties = { "Part0", "Part1" }, joint = true, lends = false },
+  { class = "WeldConstraint", properties = { "Part0", "Part1" }, joint = true, lends = false },
+  { class = "NoCollisionConstraint", properties = { "Part0", "Part1" }, joint = false, lends = false },
+  { class = "ObjectValue", properties = { "Value" }, joint = false, lends = false },
+  { class = "Highlight", properties = { "Adornee" }, joint = false, lends = false },
+  { class = "BillboardGui", properties = { "Adornee" }, joint = false, lends = false },
+  { class = "SurfaceGui", properties = { "Adornee" }, joint = false, lends = false },
 }
 
 const function sequenceIn(folder: Instance): Instance
@@ -134,8 +141,8 @@ const function pointAt(inst: Instance, property: string, target: Instance): bool
 end
 
 -- `target`'s path down from `root`, and its twin at that path in `model`:
--- each step by name, a child of the same class first
-const function twinOf(root: Instance, target: Instance, model: Instance?): (Instance?, string)
+-- each step by name, a child of the same class first, through `lend` if given
+const function twinOf(root: Instance, target: Instance, model: Instance?, lend: Lend?): (Instance?, string)
   const chain = {}
   local at = target
 
@@ -170,7 +177,7 @@ const function twinOf(root: Instance, target: Instance, model: Instance?): (Inst
       match = match or child
     end
 
-    found = match
+    found = if lend then lend(step, found, match) else match
   end
 
   return found, if #names > 0 then table.concat(names, ".") else root.Name
@@ -492,6 +499,10 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   -- the event code threads still running
   const running: { [thread]: true } = {}
 
+  -- the attachments this play added to a mapped model, or uses where another
+  -- play added them
+  const borrowed: { [Instance]: true } = {}
+
   local speed = 1
   local lap = 0
   local done = false
@@ -533,9 +544,44 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     logger.warn(message)
   end
 
+  const function borrow(point: Instance)
+    if borrowed[point] then
+      return
+    end
+
+    borrowed[point] = true
+    Lent[point] = (Lent[point] or 0) + 1
+  end
+
+  -- an attachment the artist added to the rig in Studio, which the game's
+  -- model lacks, added under its part for the play at the same place on it
+  const function lend(step: Instance, parent: Instance, found: Instance?): Instance?
+    if found then
+      if Lent[found] then
+        borrow(found)
+      end
+
+      return found
+    end
+
+    if step.ClassName ~= "Attachment" or not parent:IsA("BasePart") then
+      return nil
+    end
+
+    const point = Instance.new("Attachment")
+
+    point.Name = step.Name
+    point.CFrame = (step :: Attachment).CFrame
+    point.Archivable = false
+    point.Parent = parent
+    borrow(point)
+
+    return point
+  end
+
   -- a clone's references into a rig's copy in the export pointed at the same
   -- path in the model the game mapped to it; one the model lacks stays and
-  -- warns. only a followed clip's joints move: any other copy is placed on
+  -- warns, save a Beam's or Trail's attachment, which is added. only a followed clip's joints move: any other copy is placed on
   -- its own, and a joint would bind the game's model to it
   const function relink(copy: Instance, what: string, joints: boolean)
     if next(read.rigCopies) == nil then
@@ -571,7 +617,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
           const group = read.rigCopies[root]
           const model = rigs[group].model
-          const twin, path = twinOf(root, target, model)
+          const twin, path = twinOf(root, target, model, if entry.lends then lend else nil)
 
           if twin and pointAt(inst, property, twin) then
             continue
@@ -606,14 +652,29 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     return made
   end
 
-  -- the holder goes once the play is over and nothing is left in it
+  -- the holder and the attachments added for the play go once it is over
+  -- and nothing it put out is left
   const function settle()
-    if not done or holder == nil or next(live) ~= nil or anyOut() then
+    if not done or next(live) ~= nil or anyOut() then
       return
     end
 
-    holder:Destroy()
-    holder = nil
+    if holder then
+      holder:Destroy()
+      holder = nil
+    end
+
+    for point in borrowed do
+      const count = (Lent[point] or 1) - 1
+
+      Lent[point] = if count > 0 then count else nil
+
+      if count <= 0 then
+        point:Destroy()
+      end
+    end
+
+    table.clear(borrowed)
   end
 
   const function remove(copy: Instance)
@@ -680,7 +741,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
         return
       end
 
-      parent = place.followParent(effect, rig.model)
+      parent = place.followParent(effect, rig.model, lend)
 
       if parent == nil then
         warnOnce(item, `{rowName(group, item)}'s place in {rig.model.Name} is missing, so it is skipped`)
