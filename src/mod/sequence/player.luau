@@ -840,8 +840,11 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       hit = timeline.own(state, plan, seconds)
     end
 
-    if state.speed ~= speed then
-      speed = state.speed
+    -- a reversed track holds every emit still rather than running it backward
+    const wanted = math.max(state.speed, 0)
+
+    if wanted ~= speed then
+      speed = wanted
       clock.setSpeed(playClock, speed)
     end
 
