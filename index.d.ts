@@ -367,6 +367,38 @@ export function cacheAttributes(obj: Instance, shallow: boolean): void;
 export function restoreAttributes(obj: Instance, shallow?: boolean): void;
 
 /**
+ * The game's own move of a rig's model or a keyed part's clone, called each frame instead of moving it: target is the pivot the keys want at frame, and last is true on exactly one call, the first at or past the last key.
+ */
+export type SequenceMover = (model: Instance, target: CFrame, frame: number, last: boolean) => void;
+
+/**
+ * How a play moves a model: "auto" puts it where the keys want it (the local character, a model with an anchored root, or a keyed part's clone; any other model is left to its owner), "none" never moves it, and a Mover takes it over.
+ */
+export type SequenceMovement = "auto" | "none" | SequenceMover;
+
+/**
+ * One of a rig's movement keys, as Studio animated it.
+ */
+export interface MovementKey {
+  /**
+   * Seconds from the sequence's start; a track's TimePosition there is this less the rig's start.
+   */
+  time: number;
+  /**
+   * The rig's pivot offset from its spot.
+   */
+  offset: CFrame;
+  /**
+   * The easing style toward the next key.
+   */
+  style: string;
+  /**
+   * The easing direction toward the next key.
+   */
+  direction: string;
+}
+
+/**
  * The table Play takes. Every level errors on a key it does not know, naming it and where.
  */
 export interface PlayOptions {
@@ -378,6 +410,20 @@ export interface PlayOptions {
    * Per rig group, by its name in the sequencer. A rig left out still places its world effects and keyed parts from its spot; its followed effects are skipped.
    */
   rigs?: Record<string, RigOptions>;
+  /**
+   * Per keyed part, by its row's name in the sequencer.
+   */
+  parts?: Record<string, PartOptions>;
+}
+
+/**
+ * Every keyed part of one row name in a Play.
+ */
+export interface PartOptions {
+  /**
+   * How its clone moves; "auto" when left out. On "none" it stays at its first key.
+   */
+  movement?: SequenceMovement;
 }
 
 /**
@@ -392,6 +438,10 @@ export interface RigOptions {
    * The track it plays. The first rig in the sequencer's order with one drives the sequence at the track's time and speed; with none, the sequence runs on its own clock.
    */
   track?: AnimationTrack;
+  /**
+   * How the model moves; "auto" when left out. On "none" its effects are placed from its live root.
+   */
+  movement?: SequenceMovement;
 }
 
 /**
@@ -418,6 +468,14 @@ export interface SequenceHandle {
    * Fires each time it reaches an event of this name, before the event's own code runs.
    */
   GetEventSignal(name: string): Signal<[]>;
+  /**
+   * Change a rig's movement, by its name or the Model mapped to it, from the next frame.
+   */
+  SetMovement(rig: string | Model, movement: SequenceMovement): void;
+  /**
+   * Change the movement of every keyed part of this row name, out or still to come, from the next frame.
+   */
+  SetPartMovement(part: string, movement: SequenceMovement): void;
 }
 
 /**
@@ -428,6 +486,10 @@ export interface Sequence {
    * Play it on this client. Errors on the server, before init, and with no origin and no model for the first rig.
    */
   Play(options?: PlayOptions): SequenceHandle;
+  /**
+   * A rig's movement keys, for a game that moves the rig itself; empty with none. Works on the server too.
+   */
+  MovementKeys(rig: string): MovementKey[];
 }
 
 /**

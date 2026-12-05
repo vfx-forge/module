@@ -1,16 +1,22 @@
 const logger = require("@mod/logger")
 const format = require("@mod/sequence/format")
+const movement = require("@mod/sequence/movement")
 
-export type Rig = { model: Model?, track: AnimationTrack? }
+export type Rig = { model: Model?, track: AnimationTrack?, movement: movement.Movement }
 
--- every rig group of the sequence has an entry, with no model when the game
--- maps none to it
-export type Checked = { origin: (CFrame | Instance)?, rigs: { [string]: Rig } }
+-- every rig group and every keyed part's name has an entry, with no model
+-- when the game maps none to a rig, and "auto" when it picks no movement
+export type Checked = {
+  origin: (CFrame | Instance)?,
+  rigs: { [string]: Rig },
+  parts: { [string]: movement.Movement },
+}
 
 const options = {}
 
-const TOP = { origin = true, rigs = true }
-const RIG = { model = true, track = true }
+const TOP = { origin = true, rigs = true, parts = true }
+const RIG = { model = true, track = true, movement = true }
+const PART = { movement = true }
 
 const function describe(value: unknown): string
   return if typeof(value) == "Instance" then (value :: Instance).ClassName else typeof(value)
@@ -51,7 +57,25 @@ const function rigOf(name: string, entry: unknown): Rig
     logger.error(`{where}.track takes an AnimationTrack, not a {describe(given.track)}`)
   end
 
-  return { model = given.model, track = given.track }
+  return {
+    model = given.model,
+    track = given.track,
+    movement = movement.check(if given.movement == nil then movement.AUTO else given.movement, `{where}.movement`),
+  }
+end
+
+const function partOf(name: string, entry: unknown): movement.Movement
+  const where = `parts.{name}`
+
+  if type(entry) ~= "table" then
+    logger.error(`{where} takes a table with the part's movement, not a {describe(entry)}`)
+  end
+
+  const given = entry :: { [any]: any }
+
+  keysOf(given, PART, `{where}.`, "a part option")
+
+  return movement.check(if given.movement == nil then movement.AUTO else given.movement, `{where}.movement`)
 end
 
 -- read once at Play: a key no level knows, or a rig the sequence lacks,
@@ -72,10 +96,17 @@ function options.check(data: format.Data, given: unknown): Checked
   end
 
   const rigs = {}
+  const parts = {}
 
   for _, group in data.groups do
     if group.kind == format.RIG then
-      rigs[group.name] = {}
+      rigs[group.name] = { movement = movement.AUTO }
+    end
+
+    for _, item in group.items do
+      if item.kind == format.PART then
+        parts[item.name] = movement.AUTO
+      end
     end
   end
 
@@ -91,7 +122,19 @@ function options.check(data: format.Data, given: unknown): Checked
     rigs[name] = rigOf(name, entry)
   end
 
-  return { origin = origin, rigs = rigs }
+  if top.parts ~= nil and type(top.parts) ~= "table" then
+    logger.error(`parts takes a table of keyed part names, not a {describe(top.parts)}`)
+  end
+
+  for name, entry in top.parts or {} do
+    if type(name) ~= "string" or parts[name] == nil then
+      logger.error(`parts.{name} is not a keyed part in this sequence`)
+    end
+
+    parts[name] = partOf(name, entry)
+  end
+
+  return { origin = origin, rigs = rigs, parts = parts }
 end
 
 return options

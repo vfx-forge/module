@@ -230,6 +230,9 @@ do
   local services: { [string]: any } = {
     CollectionService = tags,
     StarterGui = starterGui,
+
+    -- no one is playing: a spec that needs a local player sets one
+    Players = { LocalPlayer = nil },
   }
 
   game = {

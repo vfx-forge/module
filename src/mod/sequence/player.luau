@@ -8,10 +8,13 @@ const tags = require("@mod/sequence/tags")
 const place = require("@mod/sequence/place")
 const format = require("@mod/sequence/format")
 const options = require("@mod/sequence/options")
+const movement = require("@mod/sequence/movement")
 const timeline = require("@mod/sequence/timeline")
 const event_code = require("@mod/sequence/event_code")
 
 const GoodSignal = require("@pkg/GoodSignal")
+
+const Players = game:GetService("Players")
 
 -- what the runtime hands the player, which never requires a service itself
 export type Host = {
@@ -27,17 +30,16 @@ export type Handle = {
   IsPlaying: (self: Handle) -> boolean,
   Ended: GoodSignal.Signal<>,
   GetEventSignal: (self: Handle, name: string) -> GoodSignal.Signal<>,
+  SetMovement: (self: Handle, rig: string | Model, given: movement.Movement) -> (),
+  SetPartMovement: (self: Handle, part: string, given: movement.Movement) -> (),
 }
+
+export type MovementKey = { time: number, offset: CFrame, style: string, direction: string }
 
 export type Sequence = {
   Play: (self: Sequence, given: unknown?) -> Handle,
+  MovementKeys: (self: Sequence, rig: string) -> { MovementKey },
 }
-
--- a group laid out for one play; the World group's sits on the origin
-type Rig = { model: Model?, spot: CFrame, toRoot: CFrame, keys: { keys.key } }
-
--- a keyed part's clone while it is out, every key placed from `first`
-type Part = { clone: PVInstance, first: CFrame, keys: { keys.key } }
 
 type Read = {
   data: format.Data,
@@ -278,8 +280,10 @@ const function toRootOf(model: Model?): CFrame?
   return model:GetPivot():ToObjectSpace(root.CFrame)
 end
 
-const function rootAt(rig: Rig, frame: number): CFrame
-  return place.rootAt(rig.spot, rig.toRoot, rig.keys, frame)
+const function localCharacter(): Model?
+  const localPlayer = Players.LocalPlayer
+
+  return if localPlayer then localPlayer.Character else nil
 end
 
 -- a clone wearing none of its item's tags, so the export's row still finds
@@ -345,9 +349,22 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   end
 
   const at = origin :: CFrame
+  const character = localCharacter()
   const mainToRoot = toRootOf(mainModel) or CFrame.identity
-  const world: Rig = { model = nil, spot = at, toRoot = CFrame.identity, keys = {} }
-  const rigs: { [format.Group]: Rig } = {}
+  const rigs: { [format.Group]: movement.Rig } = {}
+  const byName: { [string]: movement.Rig } = {}
+
+  -- the World group's stand-in rig sits on the origin and moves nothing
+  const world: movement.Rig = {
+    kind = "rig",
+    model = nil,
+    spot = at,
+    toRoot = CFrame.identity,
+    keys = {},
+    movement = movement.AUTO,
+    write = nil,
+    done = true,
+  }
 
   local track: AnimationTrack? = nil
   local offset = 0
@@ -361,13 +378,20 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     const entry = checked.rigs[group.name]
     const model = entry.model
-
-    rigs[group] = {
+    const rig: movement.Rig = {
+      kind = "rig",
       model = model,
       spot = place.spotOf(at, group.rest, model),
       toRoot = toRootOf(model) or mainToRoot,
       keys = group.keys,
+      movement = entry.movement,
+      write = nil,
+      done = false,
     }
+
+    movement.set(rig, entry.movement, character)
+    rigs[group] = rig
+    byName[group.name] = rig
 
     if track == nil and entry.track then
       track = entry.track
@@ -389,7 +413,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
   const emits: { [any]: true } = {}
   const holds: { [number]: Instance } = {}
-  const parts: { Part } = {}
+  const parts: { movement.Part } = {}
   const signals: { [string]: GoodSignal.Signal<> } = {}
   const warned: { [any]: true } = {}
 
@@ -403,6 +427,30 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   local holder: Folder? = nil
   local compute: scheduler.Handle
   local emitting: scheduler.Handle
+
+  -- one entry per keyed part row, so its movement can be set before it is out
+  for _, item in plan.parts do
+    table.insert(parts, {
+      kind = "part",
+      name = item.name,
+      clone = nil,
+      first = nil,
+      keys = item.keys,
+      movement = checked.parts[item.name],
+      write = nil,
+      done = false,
+    })
+  end
+
+  const function anyOut(): boolean
+    for _, entry in parts do
+      if entry.clone then
+        return true
+      end
+    end
+
+    return false
+  end
 
   const function warnOnce(key: any, message: string)
     if warned[key] then
@@ -431,7 +479,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
   -- the holder goes once the play is over and nothing is left in it
   const function settle()
-    if not done or holder == nil or next(live) ~= nil or #parts > 0 then
+    if not done or holder == nil or next(live) ~= nil or anyOut() then
       return
     end
 
@@ -453,15 +501,13 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
   const function dropParts()
     for _, entry in parts do
-      entry.clone:Destroy()
-    end
+      if entry.clone then
+        entry.clone:Destroy()
+      end
 
-    table.clear(parts)
-  end
-
-  const function apply(frame: number)
-    for _, entry in parts do
-      entry.clone:PivotTo(place.partAt(entry.first, entry.keys, frame))
+      entry.clone = nil
+      entry.first = nil
+      entry.write = nil
     end
   end
 
@@ -520,7 +566,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     if item.attach == format.ATTACH_WORLD then
       const offsetBy = if typeof(item.offset) == "CFrame" then item.offset else CFrame.identity
-      const out = place.world(effect, copy, keys.world(rootAt(rig, frame), offsetBy))
+      const out = place.world(effect, copy, keys.world(movement.rootAt(rig, frame), offsetBy))
 
       out.Parent = holderOf()
       live[copy] = out
@@ -561,14 +607,17 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       return
     end
 
-    const clone = source:Clone() :: PVInstance
-    const entry: Part = { clone = clone, first = rootAt(rigs[read.groupOf[item]], frame), keys = item.keys }
+    const entry = parts[index]
+    const clone = source:Clone()
+
+    if entry.clone then
+      entry.clone:Destroy()
+    end
 
     untagItems(clone)
     anchor(clone)
-    clone:PivotTo(place.partAt(entry.first, entry.keys, state.frame))
+    movement.out(entry, clone, movement.rootAt(rigs[read.groupOf[item]], frame), state.frame)
     clone.Parent = holderOf()
-    table.insert(parts, entry)
   end
 
   -- the signal first, then each tab of the event's code on a thread of its own
@@ -670,6 +719,13 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     lap = state.lap
 
+    -- each lap moves the rigs along their keys again
+    if wrapped then
+      for _, rig in byName do
+        rig.done = false
+      end
+    end
+
     for _, mark in hit do
       if wrapped and mark.frame <= state.frame then
         wrapped = false
@@ -683,7 +739,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       table.insert(pending, LAP)
     end
 
-    apply(state.frame)
+    movement.apply(byName, parts, state.frame)
 
     if state.ended then
       ending = true
@@ -772,6 +828,52 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     return signal
   end
 
+  -- by the rig's name, or the model the game mapped to it
+  function handle.SetMovement(_: any, rig: string | Model, given: movement.Movement)
+    const isModel = typeof(rig) == "Instance"
+
+    if type(rig) ~= "string" and not isModel then
+      logger.error(`SetMovement takes a rig's name or its Model, not a {typeof(rig)}`)
+    end
+
+    const checkedMovement = movement.check(given, "SetMovement's movement")
+    const character = localCharacter()
+    local found = false
+
+    for name, entry in byName do
+      if name == rig or (isModel and entry.model == rig) then
+        found = true
+        movement.set(entry, checkedMovement, character)
+      end
+    end
+
+    if found then
+      return
+    end
+
+    if isModel then
+      logger.error(`SetMovement: {(rig :: Instance):GetFullName()} is not mapped to a rig of this play`)
+    end
+
+    logger.error(`SetMovement: {rig} is not a rig in this sequence`)
+  end
+
+  function handle.SetPartMovement(_: any, name: string, given: movement.Movement)
+    const checkedMovement = movement.check(given, "SetPartMovement's movement")
+    local found = false
+
+    for _, entry in parts do
+      if entry.name == name then
+        found = true
+        movement.set(entry, checkedMovement, nil)
+      end
+    end
+
+    if not found then
+      logger.error(`SetPartMovement: {name} is not a keyed part in this sequence`)
+    end
+  end
+
   return table.freeze(handle) :: any
 end
 
@@ -786,6 +888,42 @@ function player.new(folder: Instance, host: Host): Sequence
     end
 
     return play(read, host, given)
+  end
+
+  function sequence.MovementKeys(self: any, rig: string)
+    if self ~= sequence then
+      logger.error("MovementKeys is a method: call it as sequence:MovementKeys(rig)")
+    end
+
+    const data = read.data
+    local found: format.Group? = nil
+
+    for _, group in data.groups do
+      if group.kind == format.RIG and group.name == rig then
+        found = group
+
+        break
+      end
+    end
+
+    if found == nil then
+      logger.error(`MovementKeys: {rig} is not a rig in this sequence`)
+    end
+
+    const list: { MovementKey } = {}
+
+    -- sequence seconds: a track's TimePosition at a key is its time less the
+    -- rig's start over fps
+    for _, key in (found :: format.Group).keys do
+      table.insert(list, {
+        time = key.frame / data.fps,
+        offset = key.value,
+        style = key.style,
+        direction = key.direction,
+      })
+    end
+
+    return list
   end
 
   return table.freeze(sequence) :: any

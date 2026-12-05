@@ -89,3 +89,68 @@ end)
 A rig left out of `rigs` still places its world effects and keyed parts from where the sequence lays it out; only its followed effects, which need a model, are skipped. `handle:Stop()` ends the sequence as a stopped track does, and `handle:Clear()` also clears everything it is playing at once.
 
 An event's code from the sequencer is in the export's `Events` module and runs as written: at the event the signal fires first, then each of the event's code tabs on a thread of its own, so a tab that waits never holds the next. An error is warned with the event's name, its tab and the line in that tab. The code is yours to make work in the game: it runs on the client, its `script` is the `Events` module, and what it emits is not the handle's, so `Clear` leaves it.
+
+### Movement
+
+Each rig, and each keyed part's clone, moves the way the game picks for it: `movement` in its entry of `rigs`, or in `parts` by the keyed part's row name. `handle:SetMovement(rig, movement)` (the rig's name, or the Model mapped to it) and `handle:SetPartMovement(part, movement)` change it from the next frame.
+
+- **`"auto"`** (the default) fits a cutscene. The model is put where the keys want it with `PivotTo`, on its spot from the origin, so a rig standing elsewhere at `Play` snaps there on the first frame, keys or not. It moves only what this client's write holds: the local player's own character, a model whose root is anchored, and the keyed parts' clones. Any other model (another player's character, an unanchored server NPC) is left to its owner. Effects are placed from the keys.
+- **`"none"`** fits a dash the game drives with physics. The model is never moved, and its effects are placed from its live root: a world effect from where the root is when it fires, a keyed part from where it is at the part's first key. A keyed part's clone on `"none"` stays at its first key.
+- **A Mover**, `function(model, target, frame, last)`, takes the move over. It is called each frame instead of moving the model, with `target` the pivot the keys want at `frame`, and `last` true on exactly one call, the first at or past the last key (a play stopped before then never makes it). The game applies it its own way, and effects are placed from the keys, as the game was handed the target.
+
+A switch after the last key moves nothing, and a switch away from a Mover owes it no `last` call. A switch to `"auto"` or a Mover on a model the game moved away puts it back on the keyed path at that frame. Other clients see a replicated character about half a second behind its owner, so effects placed from the keys lead the body there.
+
+A Mover driving an AlignPosition:
+
+```luau
+local align = character.HumanoidRootPart.AlignPosition
+
+sequence:Play({
+	rigs = {
+		notk = {
+			model = character,
+			track = track,
+			movement = function(model, target, frame, last)
+				align.Position = target.Position
+			end,
+		},
+	},
+})
+```
+
+A knockback from where the target stands rather than where Studio laid it out: keep the first `target` and move by what the keys add to it.
+
+```luau
+local start = dummy:GetPivot()
+local first = nil
+
+vfx.sequence(ReplicatedStorage.Knockback):Play({
+	rigs = {
+		notk = { model = character, track = track },
+		dummy = {
+			model = dummy,
+			movement = function(model, target)
+				first = first or target
+				model:PivotTo(start * first:ToObjectSpace(target))
+			end,
+		},
+	},
+})
+```
+
+`sequence:MovementKeys(rig)` gives a rig's keys as Studio animated them, for a game that moves the rig itself: each key's `time` in seconds from the sequence's start (a track's `TimePosition` there is that time less the rig's start), its `offset` from the rig's spot, and the `style` and `direction` of the easing toward the next key. It works on the server too. A physics dash:
+
+```luau
+local keys = sequence:MovementKeys("notk")
+local first, last = keys[1], keys[#keys]
+local handle = sequence:Play({
+	rigs = { notk = { model = character, track = track, movement = "none" } },
+})
+
+-- the dash Studio animated: its distance and its time, from the keys
+local velocity = Instance.new("LinearVelocity")
+velocity.VectorVelocity = character:GetPivot():VectorToWorldSpace((last.offset.Position - first.offset.Position) / (last.time - first.time))
+-- switched on at first.time, off at last.time, by the game's own dash code
+```
+
+A server that moves an NPC itself reads the same keys and tweens its pivot through `start * key.offset` at each `key.time` with the key's easing, `start` being the NPC's pivot when it begins, while every client plays with that rig on `"none"`.

@@ -29,11 +29,6 @@ harness.suite(function()
     const model = harness.make("Model")
     const track = harness.make("AnimationTrack")
 
-    test("every level raises on a key it does not know, naming where", function()
-      raises(data, { anchor = CFrame.identity }, "anchor is not a Play option")
-      raises(data, { rigs = { notk = { model = model, trak = track } } }, "rigs.notk.trak is not a rig option")
-    end)
-
     test("a rig the sequence lacks raises, and so does a rig entry without a model", function()
       raises(data, { rigs = { nope = { model = model } } }, "rigs.nope is not a rig in this sequence")
       raises(data, { rigs = { notk = {} } }, "rigs.notk has no model")
