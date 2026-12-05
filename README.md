@@ -54,7 +54,7 @@ An emit given a seed (`vfx.emit(workspace.Effect, { seed = 7 })`) takes every ra
 
 A sequence made in the VFX Forge sequencer is exported as one model file. Put the export in ReplicatedStorage, init the module on each client, and play it there: the server tells every client to play (a RemoteEvent), and each client plays it for itself. `Play` errors on the server.
 
-Everything in a sequence is laid out from one point, its origin. In Studio that is the root of the first rig in the sequencer (the model's PrimaryPart, else its HumanoidRootPart) where it stands before the sequence moves it. In game you pass `origin` (a CFrame, a Model, a BasePart or an Attachment, read once at `Play`), or leave it out to play from the first rig's model as it stands. Each rig is mapped by its name in the sequencer to the Model that plays it; the first rig given a `track` drives the sequence at the track's time and speed, and without one the sequence runs on its own clock.
+Everything in a sequence is laid out from one point, its origin. In Studio that is the root of the first rig in the sequencer (the model's PrimaryPart, else its HumanoidRootPart) where it stands before the sequence moves it. In game you pass `origin` (a CFrame, a Model, a BasePart or an Attachment, read once at `Play`), or leave it out to play from the first rig's model as it stands. Each rig is mapped by its name in the sequencer to the Model that plays it; the first rig with a track, given as `track` or loaded from its uploaded animation, drives the sequence at the track's time and speed, and without one the sequence runs on its own clock.
 
 An ability, played from the character with no origin:
 
@@ -64,6 +64,12 @@ local track = character.Humanoid.Animator:LoadAnimation(slashAnimation)
 
 sequence:Play({ rigs = { notk = { model = character, track = track } } })
 track:Play()
+```
+
+Once the rig's animation is uploaded from the sequencer, the export carries its id (`animation_id` on the rig's group), and a rig entry with a `model` and no `track` has the sequence load that animation on the model, play it in step and stop it at the end. The first such rig drives the sequence as a given track does, and any other starts at its own start in the sequence. The model needs a Humanoid or an AnimationController; one with neither warns once and the rig follows the sequence's own clock. A game that plays its own animation passes its `track`, or `animate = false` to play none.
+
+```luau
+sequence:Play({ rigs = { Attacker = { model = character } } })
 ```
 
 A cutscene at a marker Part in the map, with two rigs:

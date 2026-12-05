@@ -435,13 +435,17 @@ export interface RigOptions {
    */
   model: Model;
   /**
-   * The track it plays. The first rig in the sequencer's order with one drives the sequence at the track's time and speed; with none, the sequence runs on its own clock.
+   * The track it plays, which the game plays and stops itself. The first rig in the sequencer's order with a track, given or loaded, drives the sequence at the track's time and speed; with none, the sequence runs on its own clock.
    */
   track?: AnimationTrack;
   /**
    * How the model moves; "auto" when left out. On "none" its effects are placed from its live root.
    */
   movement?: SequenceMovement;
+  /**
+   * Whether the sequence loads and plays the rig's uploaded animation when no track is given; true when left out. The export carries the animation's id once it is uploaded, and the loaded track plays from the rig's start and stops when the sequence ends. A model with no Humanoid or AnimationController warns once and plays none. Pass false when the game plays its own animation without handing its track over.
+   */
+  animate?: boolean;
 }
 
 /**

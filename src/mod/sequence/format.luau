@@ -9,6 +9,7 @@ export type Group = {
   name: string,
   tag: string?,
   animation: string?,
+  animationId: number?,
   start: number,
   rest: CFrame?,
   keys: { keys.key },
@@ -135,6 +136,26 @@ function format.keysOf(row: Instance): { keys.key }
   return list
 end
 
+-- the uploaded animation's asset id: a number, or digits with an optional
+-- rbxassetid:// before them
+const function animationIdOf(value: unknown): number?
+  local id: number? = nil
+
+  if type(value) == "number" then
+    id = value
+  elseif type(value) == "string" then
+    const digits = string.match(value, "^rbxassetid://(%d+)$") or string.match(value, "^(%d+)$")
+
+    id = if digits then tonumber(digits) else nil
+  end
+
+  if id == nil or id < 1 or id ~= math.floor(id) or id == math.huge then
+    return nil
+  end
+
+  return id
+end
+
 const function readItem(row: Folder): Item
   const kind = row:GetAttribute("kind")
   const item = { inst = row, kind = kind, name = row.Name, order = attrOr(row, "order", 0) }
@@ -187,6 +208,7 @@ const function readGroup(row: Folder): Group
     name = row.Name,
     tag = row:GetAttribute("tag"),
     animation = row:GetAttribute("animation"),
+    animationId = if kind == format.RIG then animationIdOf(row:GetAttribute("animation_id")) else nil,
     start = attrOr(row, "start", 0),
     rest = if kind == format.RIG and typeof(rest) == "CFrame" then rest else nil,
     keys = if kind == format.RIG then format.keysOf(row) else {},

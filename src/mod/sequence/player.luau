@@ -8,6 +8,7 @@ const tags = require("@mod/sequence/tags")
 const place = require("@mod/sequence/place")
 const format = require("@mod/sequence/format")
 const options = require("@mod/sequence/options")
+const animate = require("@mod/sequence/animate")
 const movement = require("@mod/sequence/movement")
 const timeline = require("@mod/sequence/timeline")
 const event_code = require("@mod/sequence/event_code")
@@ -22,6 +23,7 @@ export type Host = {
   emit: (...any) -> any,
   enable: (obj: Instance, options: any?) -> (),
   disable: (obj: Instance) -> (),
+  load: ((model: Model, id: number) -> AnimationTrack?)?,
 }
 
 export type Handle = {
@@ -42,6 +44,9 @@ export type Sequence = {
 }
 
 type Lend = (step: Instance, parent: Instance, found: Instance?) -> Instance?
+
+-- a loaded track that does not drive, played from its rig's start frame
+type Follower = { track: AnimationTrack, start: number, playing: boolean, speed: number }
 
 type Read = {
   data: format.Data,
@@ -448,6 +453,11 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   local track: AnimationTrack? = nil
   local offset = 0
 
+  -- every track the play loaded, which it stops at its end; a given track
+  -- is the game's
+  const loaded: { AnimationTrack } = {}
+  const followers: { Follower } = {}
+
   for _, group in data.groups do
     if group.kind ~= format.RIG then
       rigs[group] = world
@@ -472,14 +482,33 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     rigs[group] = rig
     byName[group.name] = rig
 
-    if track == nil and entry.track then
-      track = entry.track
+    local own = entry.track
+
+    if own == nil and model and entry.animate and group.animationId then
+      own = (host.load or animate.load)(model, group.animationId)
+
+      if own then
+        table.insert(loaded, own)
+      else
+        logger.warn(`rigs.{group.name}.model has no Humanoid or AnimationController, so its animation does not play`)
+      end
+    end
+
+    if track == nil and own then
+      track = own
       offset = group.start
+    elseif own and own ~= entry.track then
+      table.insert(followers, { track = own, start = group.start, playing = false, speed = 1 })
     end
   end
 
   const playClock = clock.new(clock.global)
   const state = timeline.start(plan, offset, track ~= nil)
+
+  if track and table.find(loaded, track) then
+    track:Play()
+  end
+
   const reading: timeline.Reading = { time = 0, playing = false, speed = 1, length = 0, looped = false }
   const ended = GoodSignal.new()
 
@@ -898,8 +927,41 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     clock.drop(playClock)
     dropParts()
+
+    for _, each in loaded do
+      each:Stop()
+
+      if each.Animation then
+        each.Animation:Destroy()
+      end
+    end
+
+    table.clear(loaded)
     settle()
     ended:Fire()
+  end
+
+  -- a loaded track that does not drive plays from the frame its rig starts
+  -- on, at the clock's speed, and from that frame again each lap
+  const function follow(wrapped: boolean)
+    for _, follower in followers do
+      if wrapped and follower.playing then
+        follower.playing = false
+        follower.track:Stop()
+      end
+
+      if not follower.playing and state.frame >= follower.start then
+        follower.playing = true
+        follower.speed = 1
+        follower.track:Play()
+        follower.track.TimePosition = (state.frame - follower.start) / plan.fps
+      end
+
+      if follower.playing and follower.speed ~= speed then
+        follower.speed = speed
+        follower.track:AdjustSpeed(speed)
+      end
+    end
   end
 
   -- on real time: the track, or the play clock's factor, says how far it went
@@ -940,6 +1002,8 @@ const function play(read: Read, host: Host, given: unknown?): Handle
         rig.done = false
       end
     end
+
+    follow(wrapped)
 
     for _, mark in hit do
       if wrapped and mark.frame <= state.frame then

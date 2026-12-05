@@ -2,7 +2,7 @@ const logger = require("@mod/logger")
 const format = require("@mod/sequence/format")
 const movement = require("@mod/sequence/movement")
 
-export type Rig = { model: Model?, track: AnimationTrack?, movement: movement.Movement }
+export type Rig = { model: Model?, track: AnimationTrack?, movement: movement.Movement, animate: boolean }
 
 -- every rig group and every keyed part's name has an entry, with no model
 -- when the game maps none to a rig, and "auto" when it picks no movement
@@ -15,7 +15,7 @@ export type Checked = {
 const options = {}
 
 const TOP = { origin = true, rigs = true, parts = true }
-const RIG = { model = true, track = true, movement = true }
+const RIG = { model = true, track = true, movement = true, animate = true }
 const PART = { movement = true }
 
 const function describe(value: unknown): string
@@ -57,10 +57,15 @@ const function rigOf(name: string, entry: unknown): Rig
     logger.error(`{where}.track takes an AnimationTrack, not a {describe(given.track)}`)
   end
 
+  if given.animate ~= nil and type(given.animate) ~= "boolean" then
+    logger.error(`{where}.animate takes a boolean, not a {describe(given.animate)}`)
+  end
+
   return {
     model = given.model,
     track = given.track,
     movement = movement.check(if given.movement == nil then movement.AUTO else given.movement, `{where}.movement`),
+    animate = given.animate ~= false,
   }
 end
 
@@ -100,7 +105,7 @@ function options.check(data: format.Data, given: unknown): Checked
 
   for _, group in data.groups do
     if group.kind == format.RIG then
-      rigs[group.name] = { movement = movement.AUTO }
+      rigs[group.name] = { movement = movement.AUTO, animate = true }
     end
 
     for _, item in group.items do

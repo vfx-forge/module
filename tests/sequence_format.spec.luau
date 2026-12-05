@@ -189,5 +189,29 @@ harness.suite(function()
       expect(data.groups[2].items[1].kind).toBe("unknown")
       expect(data.groups[2].items[2].kind).toBe("clip")
     end)
+
+    test("a rig group's animation_id reads as a number from a number or an rbxassetid string, else nil", function()
+      const function idOf(value: any): number?
+        const sequence = build({})
+
+        sequence.Rig:SetAttribute("animation_id", value)
+
+        return (format.read(sequence) :: any).groups[1].animationId
+      end
+
+      expect(idOf(123)).toBe(123)
+      expect(idOf("rbxassetid://456")).toBe(456)
+      expect(idOf("789")).toBe(789)
+      expect(idOf("abc")).toBe(nil)
+      expect(idOf(0)).toBe(nil)
+      expect(idOf(-1)).toBe(nil)
+      expect(idOf(nil)).toBe(nil)
+
+      const sequence = build({})
+
+      sequence.World:SetAttribute("animation_id", 123)
+
+      expect((format.read(sequence) :: any).groups[2].animationId).toBe(nil)
+    end)
   end)
 end)

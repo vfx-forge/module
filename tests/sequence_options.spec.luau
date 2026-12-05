@@ -48,6 +48,16 @@ harness.suite(function()
       expect(options.check(data, nil).rigs.notk.model).toBe(nil)
     end)
 
+    test("animate takes a boolean and is true when left out", function()
+      const left = options.check(data, { rigs = { notk = { model = model } } })
+      const off = options.check(data, { rigs = { notk = { model = model, animate = false } } })
+
+      expect(left.rigs.notk.animate).toBe(true)
+      expect(left.rigs.R6.animate).toBe(true)
+      expect(off.rigs.notk.animate).toBe(false)
+      raises(data, { rigs = { notk = { model = model, animate = "no" } } }, "rigs.notk.animate takes a boolean")
+    end)
+
     test("an origin that is neither a CFrame nor an Instance raises", function()
       raises(data, { origin = Vector3.zero }, "origin takes a CFrame or an Instance")
       raises(data, 5, "Play takes a table of options")
