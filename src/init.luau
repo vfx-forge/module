@@ -409,7 +409,7 @@ local function setEnabled(obj: Instance, enabled: boolean, options: EnableOption
     local reel = if options ~= nil then options.reel else nil
 
     if enabled and reel ~= nil and module == Particle then
-      local emit = lifetime.emit(nil, reel.clock)
+      local emit = lifetime.emit(nil, reel.clock, (options :: EnableOptions).seed)
       local fx = lifetime.effect(emit, 0, nil)
 
       adapters.particle(fx, obj, (obj :: any).TimeScale)

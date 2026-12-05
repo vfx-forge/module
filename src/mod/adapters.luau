@@ -1,5 +1,6 @@
 local clock = require("@mod/clock")
 local retime = require("@mod/retime")
+local rebirth = require("@mod/rebirth")
 local lifetime = require("@mod/lifetime")
 local scheduler = require("@mod/scheduler")
 
@@ -64,10 +65,26 @@ end
 -- past which what is in the air no longer changes. what a veiled reel's
 -- frames owe is hidden, the emitter's LocalTransparencyModifier at 1, until
 -- it is paid, so a jump shows its picture once it stands at its age rather
--- than playing out to it. answers what sets the authored TimeScale
-function adapters.particle(scope: lifetime.effect, obj: any, authored: number): (authored: number) -> ()
+-- than playing out to it. an emitter whose every particle Forge can draw and
+-- place (rebirth.predictable) owes nothing: under a reel its particles are
+-- drawn from the effect's seed as it emits, and while the reel is not live
+-- the engine emits none, every one alive at the reel's time being put in the
+-- air at its age from a copy of its own once the reel stands unveiled, held
+-- still, and run on from there once it is live. answers what sets the
+-- authored TimeScale and what emits a count of particles
+function adapters.particle(
+  scope: lifetime.effect,
+  obj: any,
+  authored: number
+): ((authored: number) -> (), (count: number) -> ())
   local timeline = scope.clock
   local reel = timeline.reel
+
+  -- what draws and places the particles, nil off a reel or for an emitter
+  -- the engine has to draw for
+  const ages = if reel ~= nil and rebirth.predictable(obj)
+    then rebirth.new(obj, Random.new(lifetime.seedOf(scope)))
+    else nil
 
   -- a NaN or infinite one falls back to what the emitter has, or to 1
   if not numeric_common.finite(authored) then
@@ -97,6 +114,10 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
     local total = if still then paying else math.min(authored, 1) * clock.factorOf(timeline)
 
     lifetime.set(timeScale, math.min(total, 1))
+
+    if ages ~= nil then
+      ages.run(math.min(total, 1))
+    end
 
     local by = math.max(total, 1)
 
@@ -145,15 +166,74 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
 
   lifetime.hold(scope, clock.watch(timeline, apply))
 
+  local function set(value: number)
+    if not numeric_common.finite(value) then
+      return
+    end
+
+    authored = value
+    apply()
+  end
+
   if reel == nil then
-    return function(value: number)
-      if not numeric_common.finite(value) then
+    return set, function(count: number)
+      obj:Emit(count)
+    end
+  end
+
+  if ages ~= nil then
+    lifetime.step(scope, function(deltaTime: number)
+      local factor = clock.factorOf(timeline)
+
+      if factor <= 0 then
         return
       end
 
-      authored = value
-      apply()
-    end
+      ages.flow(deltaTime / factor * math.min(math.min(authored, 1) * factor, 1))
+    end)
+
+    -- on real time and outside the reel, which it shows a frame of: what the
+    -- engine has in the air from a time the reel was live is Forge's to
+    -- place again once the reel has moved
+    const shower = scheduler.add("compute", function()
+      if reel.live or reel.veiled or ages.shown == ages.elapsed then
+        return
+      end
+
+      ages.show()
+      obj:Clear()
+    end, 0, nil, true, clock.REAL)
+
+    lifetime.hold(scope, function()
+      shower:Disconnect()
+      ages.release()
+    end)
+
+    -- a pause leaves what the engine has in the air standing as the picture
+    -- of the reel's time, and play runs on what was shown last, unless the
+    -- reel moved since without showing it
+    lifetime.hold(
+      scope,
+      reel.liveChanged:Connect(function(live: boolean)
+        if not live then
+          ages.shown = ages.elapsed
+        elseif ages.shown ~= ages.elapsed then
+          ages.show()
+          obj:Clear()
+        end
+
+        apply()
+      end)
+    )
+
+    return set,
+      function(count: number)
+        ages.burst(count)
+
+        if reel.live then
+          obj:Emit(count)
+        end
+      end
   end
 
   -- the writer that hides the emitter while a veiled debt is paid
@@ -259,13 +339,8 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
     end)
   )
 
-  return function(value: number)
-    if not numeric_common.finite(value) then
-      return
-    end
-
-    authored = value
-    apply()
+  return set, function(count: number)
+    obj:Emit(count)
   end
 end
 

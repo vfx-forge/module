@@ -177,7 +177,7 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
     authored = if numeric_common.finite(current) then current else 1
   end
 
-  local setTimeScale = adapters.particle(scope, obj, authored)
+  local setTimeScale, emit = adapters.particle(scope, obj, authored)
 
   local scaling = if timeScale.animated
     then tween.drive(scope, timeScale, function(v: any)
@@ -199,7 +199,7 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
     end
   end)
 
-  obj:Emit(count)
+  emit(count)
   emitted = true
 
   if useDuration then
