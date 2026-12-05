@@ -39,8 +39,10 @@ function event_code.warning(tab: Tab, event: string, thrown: any): string
     return `{head}: {message}`
   end
 
+  -- the module's own name ends at the line: Events.Helper or Events2 only
+  -- share its prefix
   const rest = string.sub(message, #source + 1)
-  const line = event_code.line(rest, tab.line)
+  const line = if string.match(rest, "^:%d+:") then event_code.line(rest, tab.line) else nil
 
   if line == nil then
     return `{head}: {message}`

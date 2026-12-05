@@ -138,5 +138,17 @@ harness.suite(function()
     test("a tab that stops its own play holds back the tabs after it", function()
       expect(ended("Stop", "tab")).toEqual({ "signal", "First" })
     end)
+
+    test("an error reads a line of the tab only when it names the events module itself", function()
+      const run = function() end
+      const source = debug.info(run, "s")
+      const code = { name = "Main", line = 10, run = run }
+
+      expect(event_code.warning(code, "Hit", `{source}:12: boom`)).toBe('Event "Hit" (Main) line 3: boom')
+
+      for _, other in { `{source}.Helper:12: boom`, `{source}2:12: boom` } do
+        expect(event_code.warning(code, "Hit", other)).toBe(`Event "Hit" (Main): {other}`)
+      end
+    end)
   end)
 end)
