@@ -707,7 +707,16 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     if item.mode == format.HOLD then
       off(index)
-      host.enable(copy, { clock = playClock })
+
+      const enabled, err = pcall(host.enable, copy, { clock = playClock })
+
+      if not enabled then
+        remove(copy)
+        logger.warn(`{rowName(group, item)} failed to play: {err}`)
+
+        return
+      end
+
       holds[index] = copy
 
       return
