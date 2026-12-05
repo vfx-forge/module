@@ -12,6 +12,18 @@ local TIME_ROWS = retime.PROPERTY_UNITS.ParticleEmitter
 -- engine seconds owed that are too few to pay
 const OWED_EPSILON = 1e-4
 
+-- the real seconds a frame gives to putting a reel's particles in the air at
+-- their age, past which the emitters left wait for the next frame
+const SHOW_BUDGET = 0.003
+
+-- an emitter waiting to have its particles put in the air at its reel's
+-- time: `show` does it when it can, answering whether it still waits
+type Show = {
+  gone: boolean,
+  queued: boolean,
+  show: () -> boolean,
+}
+
 type Flight = {
   part: any,
   force: any?,
@@ -28,6 +40,60 @@ local adapters = {}
 -- how many adapters hold each emitter's time rows, which is what tells an emit at 1 that another emit retimed them.
 -- weak, since an emitter destroyed mid emit takes its count with it
 const RETIMING: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- every emitter waiting to be shown, first asked first shown, and the one
+-- real step that shows them while any wait
+const SHOWS: { Show } = {}
+local showing: scheduler.Handle? = nil
+
+-- as many as SHOW_BUDGET allows, and always the first, so one emitter
+-- heavier than the whole budget still shows. those left keep their place
+const function drain()
+  const started = os.clock()
+  local kept = 0
+  local tried = false
+
+  for i = 1, #SHOWS do
+    const each = SHOWS[i]
+    local waits = not each.gone
+
+    if waits and (not tried or os.clock() - started < SHOW_BUDGET) then
+      const ok, still = pcall(each.show)
+
+      tried = true
+      waits = ok and still
+    end
+
+    if waits then
+      kept += 1
+      SHOWS[kept] = each
+    else
+      each.queued = false
+    end
+  end
+
+  for i = #SHOWS, kept + 1, -1 do
+    SHOWS[i] = nil
+  end
+
+  if kept == 0 and showing ~= nil then
+    showing:Disconnect()
+    showing = nil
+  end
+end
+
+const function enqueue(entry: Show)
+  if entry.queued then
+    return
+  end
+
+  entry.queued = true
+  table.insert(SHOWS, entry)
+
+  if showing == nil then
+    showing = scheduler.add("compute", drain, 0, nil, true, clock.REAL)
+  end
+end
 
 -- how an adapter makes the instances it adds, replaceable so a spec can stand
 -- one in
@@ -197,6 +263,36 @@ function adapters.particle(
       watch()
     end
 
+    -- on real time and outside the reel, which it shows a frame of, and only
+    -- once the reel has moved: what the engine has in the air from a time
+    -- the reel was live is Forge's to place again then
+    const entry: Show = {
+      gone = false,
+      queued = false,
+
+      show = function()
+        if reel.live or ages.shown == ages.elapsed then
+          return false
+        end
+
+        if reel.veiled then
+          return true
+        end
+
+        showNow()
+
+        return false
+      end,
+    }
+
+    const function ask()
+      watch()
+
+      if not reel.live and ages.shown ~= ages.elapsed then
+        enqueue(entry)
+      end
+    end
+
     lifetime.step(scope, function(deltaTime: number)
       local factor = clock.factorOf(timeline)
 
@@ -205,24 +301,13 @@ function adapters.particle(
       end
 
       ages.flow(deltaTime / factor * math.min(math.min(authored, 1) * factor, 1))
-      watch()
+      ask()
     end)
 
-    -- on real time and outside the reel, which it shows a frame of: what the
-    -- engine has in the air from a time the reel was live is Forge's to
-    -- place again once the reel has moved
-    const shower = scheduler.add("compute", function()
-      if reel.live or reel.veiled or ages.shown == ages.elapsed then
-        return
-      end
-
-      showNow()
-    end, 0, nil, true, clock.REAL)
-
-    watch()
+    ask()
 
     lifetime.hold(scope, function()
-      shower:Disconnect()
+      entry.gone = true
       ages.release()
       reel.waiting[ages] = nil
     end)
