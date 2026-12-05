@@ -34,6 +34,9 @@ export type Refusal = {
 
 const format = {}
 
+-- the need a refusal names when the needs attribute is not a string
+const MALFORMED = "<malformed>"
+
 format.VERSION = 1
 format.FPS = 60
 format.SEQUENCE_TAG = "VFXForgeSequence"
@@ -206,7 +209,11 @@ function format.read(folder: Folder): (Data?, Refusal?)
   const needs = {}
   const stated = folder:GetAttribute("needs")
 
-  if type(stated) == "string" then
+  if stated ~= nil and type(stated) ~= "string" then
+    return nil, { why = "needs", need = MALFORMED, runtime = runtime }
+  end
+
+  if stated then
     for need in string.gmatch(stated, "[%w_]+") do
       if not format.KNOWN[need] then
         return nil, { why = "needs", need = need, runtime = runtime }

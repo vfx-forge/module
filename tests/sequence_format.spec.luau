@@ -133,6 +133,37 @@ harness.suite(function()
       expect((refusal :: any).need).toBe("camera")
     end)
 
+    test("a needs attribute that is not a string refuses as malformed", function()
+      const data, refusal = format.read(build({ needs = 5 }))
+
+      expect(data).toBe(nil)
+      expect((refusal :: any).why).toBe("needs")
+      expect((refusal :: any).need).toBe("<malformed>")
+    end)
+
+    test("several needs with one unknown refuse naming the unknown one", function()
+      format.KNOWN.camera = true
+
+      const data, refusal = format.read(build({ needs = "camera sound" }))
+
+      format.KNOWN.camera = nil
+
+      expect(data).toBe(nil)
+      expect((refusal :: any).need).toBe("sound")
+    end)
+
+    test("a clip with no mode reads as emit", function()
+      const sequence = build({})
+
+      row(sequence.Rig, "Folder", "Plain", { kind = "clip", order = 9 })
+
+      const data = format.read(sequence) :: any
+      const clip = data.groups[1].items[4]
+
+      expect(clip.mode).toBe("emit")
+      expect(clip.attach).toBe("follow")
+    end)
+
     test("a known need reads", function()
       format.KNOWN.camera = true
 
