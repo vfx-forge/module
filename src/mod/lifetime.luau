@@ -129,6 +129,9 @@ export type target = {
   hooks: { WriteHook }?,
   identity: any,
   destroying: any,
+
+  -- a guarded host's verdict on writing the property, once the engine gave one
+  writable: boolean?,
 }
 
 -- one effect's claim on one target, joined at its first set
@@ -536,15 +539,28 @@ local function read(target: target)
   return if ok then v else nil
 end
 
+-- whether a guarded host refuses the target's property, worked out once per
+-- target rather than per write
+const function refused(target: target): boolean
+  local writable = target.writable
+
+  if writable == nil then
+    writable = guard.verdict(target.obj, target.name)
+    target.writable = writable
+  end
+
+  return writable ~= true
+end
+
 -- the attribute arm goes through the cache-aware write, where every reader of
--- an attribute looks. a guarded host refuses a property no script may write,
--- since the runtime writes with more rights than whoever named it
+-- an attribute looks. a guarded host refuses a property its least rights may
+-- not write, since the runtime writes with more rights than whoever named it
 local function put(target: target, v: any)
   if target.source ~= "property" then
     return (pcall(attr.set, target.obj, target.name, v))
   end
 
-  if not guard.writable(target.obj, target.name) then
+  if guard.on and refused(target) then
     return false
   end
 
@@ -589,6 +605,7 @@ local function targetOf(obj: any, source: string, name: string, make: boolean): 
       hooks = nil,
       identity = nil,
       destroying = nil,
+      writable = nil,
     }
 
     names[name] = target

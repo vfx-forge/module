@@ -72,8 +72,10 @@ function guard.engage(rights: any?)
 end
 
 -- whether the runtime may write `obj`'s `name` for whatever asked it to: a
--- guarded host writes only what its least rights may, and nothing of a script
-function guard.writable(obj: any, name: string): boolean
+-- guarded host writes only what its least rights may, and nothing of a
+-- script. nil while the engine cannot describe the class, which refuses the
+-- write and is asked again at the next, so only a true or false may be kept
+function guard.verdict(obj: any, name: string): boolean?
   if not guard.on or typeof(obj) ~= "Instance" then
     return true
   end
@@ -94,7 +96,7 @@ function guard.writable(obj: any, name: string): boolean
     writes = guard.engine.writes(class, guard.rights)
 
     if writes == nil then
-      return false
+      return nil
     end
 
     Writes[class] = writes
@@ -103,6 +105,10 @@ function guard.writable(obj: any, name: string): boolean
   const needs = (writes :: { [string]: any })[name]
 
   return needs ~= nil and guard.rights:Contains(needs)
+end
+
+function guard.writable(obj: any, name: string): boolean
+  return guard.verdict(obj, name) == true
 end
 
 -- false when `inst` is left sandboxed

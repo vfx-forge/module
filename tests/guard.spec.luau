@@ -247,7 +247,7 @@ harness.suite(function()
         local describes = false
 
         guard.engine = {
-          writes = function(class: string, security: any)
+          writes = function(_: string, security: any)
             table.insert(asked, security)
 
             return if describes then { Transparency = "Basic" } else nil
