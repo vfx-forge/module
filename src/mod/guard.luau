@@ -17,11 +17,16 @@ const guard = {}
 -- turns it on, so nothing here changes how a game plays
 guard.on = false
 
+-- the capabilities every writer a guarded host runs beside holds, as a
+-- SecurityCapabilities: the runtime writes no property whose write needs one
+-- outside it. nil while the guard is off
+guard.rights = nil :: any
+
 -- what the guard reaches the engine through, which a spec stands in
 guard.engine = {
-  -- each property of `class` to the capabilities a write of it needs, as the
-  -- engine spells them; nil when the engine cannot describe the class
-  writes = function(class: string): { [string]: string }?
+  -- each property of `class` to the capabilities a write of it needs; nil
+  -- when the engine cannot describe the class
+  writes = function(class: string): { [string]: any }?
     const ok, found = pcall(function()
       return game:GetService("ReflectionService"):GetPropertiesOfClass(class)
     end)
@@ -36,18 +41,36 @@ guard.engine = {
       const permits = property.Permits
 
       if permits ~= nil and permits.Write ~= nil then
-        out[property.Name] = tostring(permits.Write)
+        out[property.Name] = permits.Write
       end
     end
 
     return out
   end,
+
+  -- the set a host that names none guards with: Basic, which every script
+  -- outside a sandbox holds
+  basic = function()
+    -- selene: allow(undefined_variable)
+    return SecurityCapabilities.new(Enum.SecurityCapability.Basic)
+  end,
 }
 
 -- each class's write capabilities, as the engine they were read from told
-const Writes: { [string]: { [string]: string } | false } = {}
+const Writes: { [string]: { [string]: any } | false } = {}
 
 local readFrom = guard.engine
+
+-- turns the guard on for writers holding `rights` at least, Basic when nil.
+-- once on, it stays on with the set it was first given
+function guard.engage(rights: any?)
+  if guard.on then
+    return
+  end
+
+  guard.rights = if rights ~= nil then rights else guard.engine.basic()
+  guard.on = true
+end
 
 -- whether a write needing `capabilities` is one any script outside a sandbox
 -- may make: none, or Basic
@@ -62,7 +85,7 @@ function guard.basic(capabilities: any): boolean
 end
 
 -- whether the runtime may write `obj`'s `name` for whatever asked it to: a
--- guarded host writes only what any script may, and nothing of a script
+-- guarded host writes only what its least rights may, and nothing of a script
 function guard.writable(obj: any, name: string): boolean
   if not guard.on or typeof(obj) ~= "Instance" then
     return true
@@ -85,7 +108,13 @@ function guard.writable(obj: any, name: string): boolean
     Writes[class] = writes
   end
 
-  return writes ~= false and guard.basic((writes :: { [string]: string })[name])
+  if writes == false then
+    return false
+  end
+
+  const needs = writes[name]
+
+  return needs ~= nil and guard.rights:Contains(needs)
 end
 
 -- false when `inst` is left sandboxed

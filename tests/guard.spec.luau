@@ -37,13 +37,32 @@ const function scripts(inst: Instance): number
   return count
 end
 
--- with the guard on for `body` alone, as only the plugin turns it on
-const function guarded(body: () -> ())
+-- a set of capabilities as the engine's Contains reads one, over the names a
+-- spec's engine spells; an empty requirement is in every set
+const function holding(...: string)
+  const held = { [""] = true }
+
+  for _, name in { ... } do
+    held[name] = true
+  end
+
+  return {
+    Contains = function(_, needs: string)
+      return held[needs] == true
+    end,
+  }
+end
+
+-- with the guard on for `body` alone, as only the plugin turns it on, for
+-- writers holding `rights`, Basic when nil
+const function guarded(body: () -> (), rights: any?)
   guard.on = true
+  guard.rights = rights or holding("Basic")
 
   const ok, err = pcall(body)
 
   guard.on = false
+  guard.rights = nil
 
   if not ok then
     error(err, 0)
@@ -138,6 +157,57 @@ harness.suite(function()
 
       expect(guard.writable(part, "Sandboxed")).toBe(true)
       expect(guard.writable(harness.make("Script"), "Name")).toBe(true)
+    end)
+
+    test("reach what the host's least rights may write, an environment or interface property among them", function()
+      permits({
+        ColorCorrectionEffect = { Brightness = "Environment", Name = "Basic" },
+        Frame = { BackgroundTransparency = "UI", Active = "" },
+        Part = { Locked = "PluginSecurity", Transparency = "Basic" },
+      })
+
+      guarded(function()
+        const effect = harness.make("ColorCorrectionEffect")
+        const frame = harness.make("Frame")
+        const part = harness.make("Part")
+
+        expect(guard.writable(effect, "Brightness")).toBe(true)
+        expect(guard.writable(effect, "Name")).toBe(true)
+        expect(guard.writable(frame, "BackgroundTransparency")).toBe(true)
+        expect(guard.writable(frame, "Active")).toBe(true)
+        expect(guard.writable(part, "Transparency")).toBe(true)
+        expect(guard.writable(part, "Locked")).toBe(false)
+        expect(guard.writable(part, "Sandboxed")).toBe(false)
+      end, holding("Basic", "UI", "Environment"))
+
+      guarded(function()
+        expect(guard.writable(harness.make("ColorCorrectionEffect"), "Brightness")).toBe(false)
+        expect(guard.writable(harness.make("Frame"), "BackgroundTransparency")).toBe(false)
+      end)
+
+      guard.engine = ENGINE
+    end)
+
+    test("guard with Basic alone for a host that names no set, and keep the first set given", function()
+      const basic = holding("Basic")
+      const wide = holding("Basic", "Environment")
+
+      guard.engine = {
+        writes = ENGINE.writes,
+        basic = function()
+          return basic
+        end,
+      }
+
+      guard.engage()
+      guard.engage(wide)
+
+      expect(guard.on).toBe(true)
+      expect(guard.rights).toBe(basic)
+
+      guard.on = false
+      guard.rights = nil
+      guard.engine = ENGINE
     end)
 
     test("reach only what any script may write, never a sandbox or a script", function()

@@ -67,8 +67,9 @@ local ServerContext = utility.SERVER_CONTEXT
 -- `guard`, for a host whose runtime holds more rights than code that can
 -- change what it plays, as the plugin's does beside sandboxed effects: no
 -- copy it makes holds a script or a sandbox, and no write it makes reaches a
--- property a script may not write (@mod/guard). once on, it stays on
-type params = { discover: boolean?, step: (() -> boolean)?, guard: boolean? }
+-- property that code may not write (@mod/guard). the capabilities every such
+-- writer holds, or true for Basic alone. once on, it stays on
+type params = { discover: boolean?, step: (() -> boolean)?, guard: (boolean | SecurityCapabilities)? }
 
 local api = {}
 
@@ -166,8 +167,10 @@ local function deferredInit(step: (() -> boolean)?): { string }
 end
 
 function api.init(params: params?)
-  if params ~= nil and params.guard == true then
-    guard.on = true
+  const rights = if params ~= nil then params.guard else nil
+
+  if rights ~= nil and rights ~= false then
+    guard.engage(if rights == true then nil else rights)
   end
 
   if api.setup then
