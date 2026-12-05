@@ -64,6 +64,14 @@ export type Reel = {
   -- it is paid, rather than shown playing out
   veiled: boolean,
 
+  -- what under it is not on screen yet as its frames left it, each by a key
+  -- of whoever holds it back: hidden by the veil, or not yet put in the air
+  -- at the time it stands at. what is put in the air at the start of a
+  -- frame's render steps is drawn in that frame, so a host that reads this
+  -- after them, keeping an older picture up meanwhile, lets that go once
+  -- there is none
+  waiting: { [any]: true },
+
   -- fired as it is destroyed, before its steps let go, so what was emitted
   -- under it is cleared rather than left standing
   destroying: GoodSignal.Signal<>,
@@ -71,6 +79,10 @@ export type Reel = {
   frame: (deltaTime: number) -> (),
   setLive: (live: boolean) -> (),
   setVeiled: (veiled: boolean) -> (),
+
+  -- whether nothing under it is waiting to be seen
+  settled: () -> boolean,
+
   destroy: () -> (),
 }
 
@@ -480,6 +492,7 @@ function scheduler.reel(): Reel
     live = true,
     liveChanged = GoodSignal.new(),
     veiled = false,
+    waiting = {},
     destroying = GoodSignal.new(),
 
     frame = function(deltaTime: number)
@@ -520,6 +533,10 @@ function scheduler.reel(): Reel
       reel.veiled = veiled
     end,
 
+    settled = function()
+      return next(reel.waiting) == nil
+    end,
+
     destroy = function()
       if reels[reel] == nil then
         return
@@ -537,6 +554,7 @@ function scheduler.reel(): Reel
         end
       end
 
+      table.clear(reel.waiting)
       reel.liveChanged:DisconnectAll()
       reel.destroying:DisconnectAll()
     end,

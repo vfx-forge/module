@@ -182,6 +182,21 @@ function adapters.particle(
   end
 
   if ages ~= nil then
+    -- waiting to be seen while what the reel's time puts in the air is not
+    -- shown yet. a show is drawn in the frame it is made in (measured
+    -- 2026-12-05: an Emit at the start of a frame's render steps shows in
+    -- that frame), so a host reading this after the frame's render steps sees
+    -- a picture that is on screen
+    const function watch()
+      reel.waiting[ages] = if not reel.live and ages.shown ~= ages.elapsed then true else nil
+    end
+
+    const function showNow()
+      ages.show()
+      obj:Clear()
+      watch()
+    end
+
     lifetime.step(scope, function(deltaTime: number)
       local factor = clock.factorOf(timeline)
 
@@ -190,6 +205,7 @@ function adapters.particle(
       end
 
       ages.flow(deltaTime / factor * math.min(math.min(authored, 1) * factor, 1))
+      watch()
     end)
 
     -- on real time and outside the reel, which it shows a frame of: what the
@@ -200,13 +216,15 @@ function adapters.particle(
         return
       end
 
-      ages.show()
-      obj:Clear()
+      showNow()
     end, 0, nil, true, clock.REAL)
+
+    watch()
 
     lifetime.hold(scope, function()
       shower:Disconnect()
       ages.release()
+      reel.waiting[ages] = nil
     end)
 
     -- a pause leaves what the engine has in the air standing as the picture
@@ -218,10 +236,10 @@ function adapters.particle(
         if not live then
           ages.shown = ages.elapsed
         elseif ages.shown ~= ages.elapsed then
-          ages.show()
-          obj:Clear()
+          showNow()
         end
 
+        watch()
         apply()
       end)
     )
@@ -236,8 +254,10 @@ function adapters.particle(
       end
   end
 
-  -- the writer that hides the emitter while a veiled debt is paid
+  -- the writer that hides the emitter while a veiled debt is paid, and the
+  -- key it waits to be seen by on the reel meanwhile
   local veil: lifetime.writer? = nil
+  const hidden = {}
 
   const function hide()
     if veil ~= nil then
@@ -247,6 +267,7 @@ function adapters.particle(
     const writer = lifetime.write(scope, obj, "property", "LocalTransparencyModifier")
 
     veil = writer
+    reel.waiting[hidden] = true
     lifetime.set(writer, 1)
   end
 
@@ -254,6 +275,7 @@ function adapters.particle(
     const writer = veil
 
     veil = nil
+    reel.waiting[hidden] = nil
 
     if writer ~= nil then
       lifetime.leave(writer)
@@ -327,7 +349,10 @@ function adapters.particle(
     payout = scheduler.add("compute", pay, 0, nil, true, clock.REAL)
   end
 
-  lifetime.hold(scope, stopPaying)
+  lifetime.hold(scope, function()
+    stopPaying()
+    reel.waiting[hidden] = nil
+  end)
 
   lifetime.hold(
     scope,

@@ -381,6 +381,7 @@ harness.suite(function()
       adapters.particle(fx, obj, 1)
 
       expect(obj.LocalTransparencyModifier).toBe(1)
+      expect(reel.settled()).toBe(false)
 
       reel.frame(0.2)
       scheduler.frame(0.1)
@@ -400,9 +401,12 @@ harness.suite(function()
 
       expect(obj.LocalTransparencyModifier).toBe(1)
 
+      expect(reel.settled()).toBe(false)
+
       scheduler.frame(0.1)
 
       expect(obj.LocalTransparencyModifier).toBe(0)
+      expect(reel.settled()).toBe(true)
 
       lifetime.clear(emit)
       reel.destroy()
