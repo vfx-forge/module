@@ -253,6 +253,9 @@ const function resolve(
   const rigCopies = {}
   const rigNamed = {}
 
+  -- a rig group with no copy in the export, to whether a row of it is missing
+  const uncopied: { [format.Group]: boolean } = {}
+
   for _, group in data.groups do
     local copy: Instance? = nil
 
@@ -260,8 +263,18 @@ const function resolve(
       rigNamed[group.name] = group
     end
 
+    -- a rig's copy may be left out of the export: what it held is warned
+    -- below, once it is known whether it stands in Effects
     if group.kind == format.RIG and group.tag then
-      copy = find(group.tag, {}, `rig {group.name}`)
+      const resolved, count = tags.resolve(group.tag, {}, tagged)
+
+      copy = resolved
+
+      if copy == nil and count > 0 then
+        logger.warn(`{count} instances in the export wear rig {group.name}'s tag, so its copy is not used`)
+      elseif copy == nil then
+        uncopied[group] = false
+      end
     end
 
     if copy then
@@ -281,6 +294,10 @@ const function resolve(
       const inst = find(item.tag, scopes, what)
 
       if inst == nil then
+        if uncopied[group] ~= nil then
+          uncopied[group] = true
+        end
+
         continue
       end
 
@@ -304,7 +321,18 @@ const function resolve(
 
       if group and holder:IsA("Model") and holder:GetAttribute(format.RIG_HOLDER) == true then
         rigCopies[holder] = group
+        uncopied[group] = nil
       end
+    end
+  end
+
+  -- an export made before effects left the rigs kept the followed ones in
+  -- the rig's copy, so with Rigs deleted they are the rows not found
+  for group, missing in uncopied do
+    if missing then
+      logger.warn(
+        `rig {group.name} has no copy in Rigs and no stand-in under Effects, so its rows not found in the export are skipped`
+      )
     end
   end
 

@@ -111,7 +111,8 @@ end
 const function heldOutside(marked: boolean): (Instance, Attachment)
   const root = named("Folder", "Export")
   const sequence = row(root, "Folder", "Seq", { version = 1, fps = 60, length = 30 })
-  const group = row(sequence, "Folder", "Attacker", { kind = "rig", order = 1, rest = CFrame.new() })
+  const group =
+    row(sequence, "Folder", "Attacker", { kind = "rig", order = 1, tag = "VFXForgeItem_rig", rest = CFrame.new() })
 
   row(group, "Folder", "Arc", { kind = "clip", order = 1, frame = 2, tag = "VFXForgeItem_arc", mode = "hold" })
 
@@ -320,6 +321,35 @@ harness.suite(function()
       if not ok then
         error(err, 0)
       end
+    end)
+
+    test("an export with no Rigs warns only when a row of a rig that has no stand-in is missing", function()
+      const host = { setup = true, emit = function() end, enable = function() end, disable = function() end }
+
+      const function warned(root: Instance, rig: string): { string }
+        const model = rigOf("Character", { "LeftHand", "RightHand" })
+
+        return harness.captureWarnings(function()
+          player.new(root, host):Play({ origin = CFrame.new(), rigs = { [rig] = { model = model } } }):Clear()
+        end)
+      end
+
+      -- the followed effects stand in Effects: nothing is skipped
+      expect(#warned((heldOutside(true)), "Attacker")).toBe(0)
+
+      -- an older export kept them in the rig's copy, deleted with Rigs
+      const root, rigCopy = exported(true)
+      const rigs = rigCopy.Parent :: Instance
+
+      rigs:Destroy()
+
+      const warnings = warned(root, "Hero")
+
+      expect(#warnings).toBe(2)
+      expect(string.find(warnings[1], "Hero.Arc is not in the export", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[2], "rig Hero has no copy in Rigs and no stand-in under Effects", 1, true) ~= nil).toBe(
+        true
+      )
     end)
   end)
 end)
