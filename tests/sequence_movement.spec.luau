@@ -4,6 +4,7 @@ const player = require("@mod/sequence/player")
 const harness = require("@tests/harness")
 const options = require("@mod/sequence/options")
 const movement = require("@mod/sequence/movement")
+const scheduler = require("@mod/scheduler")
 
 const describe, test, expect = harness.describe, harness.test, harness.expect
 const CFrame = harness.datatypes.CFrame
@@ -109,6 +110,18 @@ const function duel(): player.Sequence
   const notk = row(sequence, "Folder", "notk", { kind = "rig", order = 1, start = 12 })
 
   row(sequence, "Folder", "R6", { kind = "rig", order = 2 })
+  key(notk, 0, CFrame.identity)
+  key(notk, 60, CFrame.new(6, 0, 0))
+
+  return player.new(root, HOST)
+end
+
+-- notk alone, laid out at the origin, dashing along x
+const function dashing(): player.Sequence
+  const root = row(nil, "Folder", "Root", {})
+  const sequence = row(root, "Folder", "Dash", { version = 1, fps = 60, length = 90, runtime = "3.3.0" })
+  const notk = row(sequence, "Folder", "notk", { kind = "rig", order = 1, rest = CFrame.new() })
+
   key(notk, 0, CFrame.identity)
   key(notk, 60, CFrame.new(6, 0, 0))
 
@@ -245,6 +258,51 @@ harness.suite(function()
       expect(#after).toBe(2)
       expect(after[1].last).toBe(false)
       expect(after[2].last).toBe(false)
+    end)
+
+    test("a Mover that throws warns once and leaves its rig on none, and the play goes on", function()
+      local calls = 0
+
+      const throwing = function()
+        calls += 1
+        error("the part is gone")
+      end
+
+      const rig = rigOf(harness.make("Model"), dash())
+
+      movement.set(rig, throwing, nil)
+
+      const warnings = harness.captureWarnings(function()
+        for _, frame in { 0, 30, 61 } do
+          movement.apply({ notk = rig }, {}, frame)
+        end
+      end)
+
+      expect(calls).toBe(1)
+      expect(rig.movement).toBe(movement.NONE)
+      expect(#warnings).toBe(1)
+      expect(string.find(warnings[1], "rig notk's movement failed", 1, true) ~= nil).toBe(true)
+
+      local handle: player.Handle
+
+      const played = harness.captureWarnings(function()
+        handle = dashing():Play({
+          origin = CFrame.new(),
+          rigs = { notk = { model = harness.make("Model"), movement = throwing } },
+        })
+
+        scheduler.start()
+
+        for _ = 1, 10 do
+          harness.render(1 / 60)
+        end
+
+        scheduler.stop()
+      end)
+
+      expect(handle:IsPlaying()).toBe(true)
+      expect(#played).toBe(1)
+      handle:Clear()
     end)
 
     test("a rig with no keys is put on its spot once", function()

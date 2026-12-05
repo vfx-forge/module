@@ -96,29 +96,45 @@ function movement.rootAt(rig: Rig, frame: number): CFrame
   return place.rootAt(rig.spot, rig.toRoot, rig.keys, frame)
 end
 
+-- a write that throws, the game's own Mover most likely, leaves its rig or
+-- part on "none" for the rest of the play rather than ending the play
+const function move(entry: Rig | Part, name: string, target: Instance, at: CFrame, frame: number)
+  const ok, err = pcall(entry.write :: Mover, target, at, frame, entry.done)
+
+  if ok then
+    return
+  end
+
+  const what = if entry.kind == "rig" then "rig" else "keyed part"
+
+  entry.movement = movement.NONE
+  entry.write = nil
+  logger.warn(`{what} {name}'s movement failed, so it is on "none" for the rest of the play: {err}`)
+end
+
 -- each rig and each part out, not yet past its last key, moved toward where
 -- the keys want it at `frame`
 function movement.apply(rigs: { [string]: Rig }, parts: { Part }, frame: number)
-  for _, rig in rigs do
-    const write, model = rig.write, rig.model
+  for name, rig in rigs do
+    const model = rig.model
 
-    if write == nil or model == nil or rig.done then
+    if rig.write == nil or model == nil or rig.done then
       continue
     end
 
     rig.done = lastAt(rig.keys, frame)
-    write(model, rig.spot * (keys.at(rig.keys, frame) or CFrame.identity), frame, rig.done)
+    move(rig, name, model, rig.spot * (keys.at(rig.keys, frame) or CFrame.identity), frame)
   end
 
   for _, part in parts do
-    const write, clone, first = part.write, part.clone, part.first
+    const clone, first = part.clone, part.first
 
-    if write == nil or clone == nil or first == nil or part.done then
+    if part.write == nil or clone == nil or first == nil or part.done then
       continue
     end
 
     part.done = lastAt(part.keys, frame)
-    write(clone, place.partAt(first, part.keys, frame), frame, part.done)
+    move(part, part.name, clone, place.partAt(first, part.keys, frame), frame)
   end
 end
 
