@@ -582,7 +582,9 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     const tabs = if type(item.key) == "string" then read.events[item.key] else nil
 
-    if type(tabs) ~= "table" then
+    -- a handler or a tab may have stopped or cleared the play: what is left
+    -- of the event's code no longer runs
+    if done or type(tabs) ~= "table" then
       return
     end
 
@@ -593,6 +595,10 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
 
     for _, tab in tabs do
+      if done then
+        break
+      end
+
       const thread = event_code.run(tab, item.name)
 
       if coroutine.status(thread) ~= "dead" then
