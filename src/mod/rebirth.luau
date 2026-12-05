@@ -1,3 +1,5 @@
+local CollectionService = game:GetService("CollectionService")
+
 local particle_motion = require("@mod/particle_motion")
 
 local aging_common = require("@mod/common/aging")
@@ -81,6 +83,9 @@ const STILL = 1e-6
 -- the most spare copies kept for the next emitter to take
 const MAX_FREE = 1000
 
+-- the name and tag of every copy's attachment and of the holder
+const AGED = "VFXForgeAged"
+
 local rebirth = {}
 
 -- the seconds shows have taken since a host last read and zeroed it, which a
@@ -105,7 +110,7 @@ local function holderOf(): BasePart
   end
 
   part = Instance.new("Part")
-  part.Name = "VFXForgeAged"
+  part.Name = AGED
   part.Archivable = false
   part.Locked = true
   part.Anchored = true
@@ -116,6 +121,7 @@ local function holderOf(): BasePart
   part.Transparency = 1
   part.Size = Vector3.zero
   part.CFrame = CFrame.identity
+  part:AddTag(AGED)
   part.Parent = workspace.Terrain
 
   holder = part
@@ -347,8 +353,9 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       const point = Instance.new("Attachment")
       const emitter = Instance.new("ParticleEmitter")
 
-      point.Name = "VFXForgeAged"
+      point.Name = AGED
       point.Archivable = false
+      point:AddTag(AGED)
 
       emitter.Archivable = false
       emitter.Enabled = false
@@ -603,6 +610,36 @@ function rebirth.stop()
   if holder ~= nil then
     holder:Destroy()
     holder = nil
+  end
+end
+
+-- every copy and holder another load of this module left standing, which a
+-- generation that went without stopping leaves frozen in the air: never
+-- saved, but drawn for the rest of the session. a holder from a build before
+-- the tag is found by its name in Terrain
+function rebirth.sweep()
+  const ours: { [Instance]: boolean } = {}
+
+  for copy in MADE do
+    ours[copy.point] = true
+  end
+
+  if holder ~= nil then
+    ours[holder] = true
+  end
+
+  const found = CollectionService:GetTagged(AGED)
+
+  for _, child in workspace.Terrain:GetChildren() do
+    if child.Name == AGED then
+      table.insert(found, child)
+    end
+  end
+
+  for _, each in found do
+    if not ours[each] and not each.Archivable then
+      pcall(each.Destroy, each)
+    end
   end
 end
 
