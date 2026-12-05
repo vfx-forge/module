@@ -37,6 +37,8 @@ local _ = require("@mod/sequence/tags")
 local _ = require("@mod/sequence/place")
 local _ = require("@mod/sequence/format")
 
+local player = require("@mod/sequence/player")
+
 local Beam = require("@vfx/beam")
 local Mesh = require("@vfx/mesh")
 local Spin = require("@vfx/spin")
@@ -509,6 +511,11 @@ end
 
 function api.recolor(color: Color3, mode: "replace" | "multiply", ...: Instance)
   recolor(color, mode, ...)
+end
+
+-- a sequence the sequencer exported, read once, played on a client with Play
+function api.sequence(folder: Instance)
+  return player.new(folder, api)
 end
 
 -- what is registered, built-in and custom, to read and never to change

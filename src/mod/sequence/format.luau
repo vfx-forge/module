@@ -34,9 +34,6 @@ export type Refusal = {
 
 const format = {}
 
--- the need a refusal names when the needs attribute is not a string
-const MALFORMED = "<malformed>"
-
 format.VERSION = 1
 format.FPS = 60
 format.SEQUENCE_TAG = "VFXForgeSequence"
@@ -61,6 +58,9 @@ format.HOLD = "hold"
 
 format.DEFAULT_STYLE = "Linear"
 format.DEFAULT_DIRECTION = "Out"
+
+-- the need a refusal names when the needs attribute is not a string
+format.MALFORMED = "<malformed>"
 
 -- the needs this reader plays; one it does not list refuses the folder
 format.KNOWN = {} :: { [string]: true }
@@ -210,7 +210,7 @@ function format.read(folder: Folder): (Data?, Refusal?)
   const stated = folder:GetAttribute("needs")
 
   if stated ~= nil and type(stated) ~= "string" then
-    return nil, { why = "needs", need = MALFORMED, runtime = runtime }
+    return nil, { why = "needs", need = format.MALFORMED, runtime = runtime }
   end
 
   if stated then

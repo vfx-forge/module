@@ -1,0 +1,734 @@
+const clock = require("@mod/clock")
+const logger = require("@mod/logger")
+const utility = require("@mod/utility")
+const scheduler = require("@mod/scheduler")
+
+const keys = require("@mod/sequence/keys")
+const tags = require("@mod/sequence/tags")
+const place = require("@mod/sequence/place")
+const format = require("@mod/sequence/format")
+const options = require("@mod/sequence/options")
+const timeline = require("@mod/sequence/timeline")
+
+const GoodSignal = require("@pkg/GoodSignal")
+
+-- what the runtime hands the player, which never requires a service itself
+export type Host = {
+  setup: boolean,
+  emit: (...any) -> any,
+  enable: (obj: Instance, options: any?) -> (),
+  disable: (obj: Instance) -> (),
+}
+
+export type Handle = {
+  Stop: (self: Handle) -> (),
+  Clear: (self: Handle) -> (),
+  IsPlaying: (self: Handle) -> boolean,
+  Ended: GoodSignal.Signal<>,
+  GetEventSignal: (self: Handle, name: string) -> GoodSignal.Signal<>,
+}
+
+export type Sequence = {
+  Play: (self: Sequence, given: unknown?) -> Handle,
+}
+
+-- a group laid out for one play; the World group's sits on the origin
+type Rig = { model: Model?, spot: CFrame, toRoot: CFrame, keys: { keys.key } }
+
+-- a keyed part's clone while it is out, every key placed from `first`
+type Part = { clone: PVInstance, first: CFrame, keys: { keys.key } }
+
+type Read = {
+  data: format.Data,
+  plan: timeline.Plan,
+  found: { [format.Item]: Instance },
+  groupOf: { [format.Item]: format.Group },
+  events: ModuleScript?,
+}
+
+const player = {}
+
+-- between the last lap's marks and the next's in one frame
+const LAP = {} :: timeline.Mark
+
+const function sequenceIn(folder: Instance): Instance
+  if typeof(folder) ~= "Instance" then
+    logger.error(`sequence takes the folder the sequencer exported, not a {typeof(folder)}`)
+  end
+
+  if folder:GetAttribute("version") ~= nil then
+    return folder
+  end
+
+  local found: Instance? = nil
+
+  for _, child in folder:GetChildren() do
+    if child:GetAttribute("version") == nil then
+      continue
+    end
+
+    if found then
+      logger.error(`{folder:GetFullName()} holds more than one sequence: pass the one to play`)
+    end
+
+    found = child
+  end
+
+  if found == nil then
+    logger.error(`{folder:GetFullName()} holds no sequence: pass the folder the sequencer exported`)
+  end
+
+  return found :: Instance
+end
+
+const function refuse(sequence: Instance, refusal: format.Refusal)
+  const name = sequence:GetFullName()
+
+  if refusal.why == "unversioned" then
+    logger.error(`{name} has no format version the sequencer writes, so it is not a sequence the sequencer made`)
+  end
+
+  if refusal.need == format.MALFORMED then
+    logger.error(`{name}'s needs attribute is not text, so what it needs cannot be read: export it again`)
+  end
+
+  const runtime = if refusal.runtime then `forge-vfx {refusal.runtime} or later` else "a newer forge-vfx"
+
+  if refusal.why == "newer" then
+    logger.error(
+      `this sequence needs {runtime}: {name} is format {refusal.version}, and this forge-vfx reads formats up to {format.VERSION}`
+    )
+  end
+
+  logger.error(`this sequence needs {runtime}: {name} uses {refusal.need}, which this forge-vfx does not play`)
+end
+
+const function rowName(group: format.Group, item: format.Item?): string
+  return if item then `{group.name}.{item.name}` else group.name
+end
+
+-- every tag found in one walk of the export; a row in a rig group looks in
+-- that group's rig copy first, as Studio does
+const function resolve(
+  sequence: Instance,
+  data: format.Data
+): ({ [format.Item]: Instance }, { [format.Item]: format.Group })
+  const wanted = {}
+
+  for _, group in data.groups do
+    if group.tag then
+      wanted[group.tag] = true
+    end
+
+    for _, item in group.items do
+      if type(item.tag) == "string" and item.tag ~= "" then
+        wanted[item.tag] = true
+      end
+    end
+  end
+
+  const index: { [string]: { Instance } } = {}
+  const scope = sequence.Parent or sequence
+
+  for _, inst in scope:GetDescendants() do
+    for _, tag in inst:GetTags() do
+      if not wanted[tag] then
+        continue
+      end
+
+      const list = index[tag] or {}
+
+      index[tag] = list
+      table.insert(list, inst)
+    end
+  end
+
+  const function tagged(tag: string): { Instance }
+    return index[tag] or {}
+  end
+
+  const function find(tag: string?, scopes: { Instance }, what: string): Instance?
+    if type(tag) ~= "string" or tag == "" then
+      logger.warn(`{what} names nothing to play, so it is skipped`)
+
+      return nil
+    end
+
+    const found, count = tags.resolve(tag, scopes, tagged)
+
+    if found == nil and count == 0 then
+      logger.warn(`{what} is not in the export, so it is skipped`)
+    elseif found == nil then
+      logger.warn(`{count} instances in the export wear {what}'s tag, so it is skipped`)
+    end
+
+    return found
+  end
+
+  const found = {}
+  const groupOf = {}
+
+  for _, group in data.groups do
+    local copy: Instance? = nil
+
+    if group.kind == format.RIG and group.tag then
+      copy = find(group.tag, {}, `rig {group.name}`)
+    end
+
+    const scopes = if copy and copy:IsA("Model") then { copy } else {}
+
+    for _, item in group.items do
+      groupOf[item] = group
+
+      if item.kind ~= format.CLIP and item.kind ~= format.PART then
+        continue
+      end
+
+      const what = rowName(group, item)
+      const inst = find(item.tag, scopes, what)
+
+      if inst == nil then
+        continue
+      end
+
+      if not inst.Archivable then
+        logger.warn(`{what} is not Archivable, so it cannot be copied and is skipped`)
+      elseif item.kind == format.PART and not inst:IsA("PVInstance") then
+        logger.warn(`{what} is a {inst.ClassName}, not a part or model, so it is skipped`)
+      else
+        found[item] = inst
+      end
+    end
+  end
+
+  return found, groupOf
+end
+
+const function readOf(folder: Instance): Read
+  const sequence = sequenceIn(folder)
+  const data, refusal = format.read(sequence :: Folder)
+
+  if data == nil then
+    refuse(sequence, refusal :: format.Refusal)
+  end
+
+  const read = data :: format.Data
+  const names = {}
+
+  for _, group in read.groups do
+    if group.kind ~= format.RIG then
+      continue
+    end
+
+    if names[group.name] then
+      logger.error(`two rig groups are named {group.name}: rename one in the sequencer`)
+    end
+
+    names[group.name] = true
+  end
+
+  const found, groupOf = resolve(sequence, read)
+  const module = sequence:FindFirstChildOfClass("ModuleScript")
+
+  return {
+    data = read,
+    plan = timeline.plan(read),
+    found = found,
+    groupOf = groupOf,
+    events = if module and module.Name == format.EVENTS then module else nil,
+  }
+end
+
+const function toRootOf(model: Model?): CFrame?
+  const root = place.rootOf(model)
+
+  if model == nil or root == nil then
+    return nil
+  end
+
+  return model:GetPivot():ToObjectSpace(root.CFrame)
+end
+
+const function rootAt(rig: Rig, frame: number): CFrame
+  return place.rootAt(rig.spot, rig.toRoot, rig.keys, frame)
+end
+
+-- a clone wearing none of its item's tags, so the export's row still finds
+-- only the original; a loop tag stays, so what loops in the part loops on
+const function untagItems(inst: Instance)
+  const list = inst:GetDescendants()
+
+  table.insert(list, inst)
+
+  for _, each in list do
+    for _, tag in each:GetTags() do
+      if string.sub(tag, 1, #format.ITEM_PREFIX) == format.ITEM_PREFIX then
+        each:RemoveTag(tag)
+      end
+    end
+  end
+end
+
+const function anchor(inst: Instance)
+  const list = inst:GetDescendants()
+
+  table.insert(list, inst)
+
+  for _, each in list do
+    if each:IsA("BasePart") then
+      each.Anchored = true
+    end
+  end
+end
+
+const function play(read: Read, host: Host, given: unknown?): Handle
+  if not host.setup then
+    logger.error("not initialized")
+  end
+
+  if utility.SERVER_CONTEXT then
+    logger.error("a sequence plays on clients only: tell every client to play it")
+  end
+
+  const data, plan = read.data, read.plan
+  const checked = options.check(data, given)
+
+  -- the main rig is the first rig group in the order the cards show
+  local main: format.Group? = nil
+
+  for _, group in data.groups do
+    if group.kind == format.RIG then
+      main = group
+
+      break
+    end
+  end
+
+  const mainModel = if main then checked.rigs[main.name].model else nil
+  const origin = place.originOf(checked.origin, mainModel)
+
+  if origin == nil then
+    if main then
+      logger.error(`map rigs.{main.name}.model or pass origin: the sequence is laid out from its first rig's root`)
+    end
+
+    logger.error("pass origin: the sequence has no rig group to lay it out from")
+  end
+
+  const at = origin :: CFrame
+  const mainToRoot = toRootOf(mainModel) or CFrame.identity
+  const world: Rig = { model = nil, spot = at, toRoot = CFrame.identity, keys = {} }
+  const rigs: { [format.Group]: Rig } = {}
+
+  local track: AnimationTrack? = nil
+  local offset = 0
+
+  for _, group in data.groups do
+    if group.kind ~= format.RIG then
+      rigs[group] = world
+
+      continue
+    end
+
+    const entry = checked.rigs[group.name]
+    const model = entry.model
+
+    rigs[group] = {
+      model = model,
+      spot = place.spotOf(at, group.rest, model),
+      toRoot = toRootOf(model) or mainToRoot,
+      keys = group.keys,
+    }
+
+    if track == nil and entry.track then
+      track = entry.track
+      offset = group.start
+    end
+  end
+
+  const playClock = clock.new(clock.global)
+  const state = timeline.start(plan, offset, track ~= nil)
+  const reading: timeline.Reading = { time = 0, playing = false, speed = 1, length = 0, looped = false }
+  const ended = GoodSignal.new()
+
+  -- the marks the compute step crossed, fired by the emit step
+  const pending: { timeline.Mark } = {}
+
+  -- every copy out, to what is destroyed with it: the copy, or the stand-in
+  -- part holding it
+  const live: { [Instance]: Instance } = {}
+
+  const emits: { [any]: true } = {}
+  const holds: { [number]: Instance } = {}
+  const parts: { Part } = {}
+  const signals: { [string]: GoodSignal.Signal<> } = {}
+  const warned: { [any]: true } = {}
+
+  -- the event code threads still running
+  const running: { [thread]: true } = {}
+
+  local speed = 1
+  local lap = 0
+  local done = false
+  local ending = false
+  local holder: Folder? = nil
+  local compute: scheduler.Handle
+  local emitting: scheduler.Handle
+
+  const function warnOnce(key: any, message: string)
+    if warned[key] then
+      return
+    end
+
+    warned[key] = true
+    logger.warn(message)
+  end
+
+  const function holderOf(): Folder
+    if holder then
+      return holder
+    end
+
+    const made = Instance.new("Folder")
+
+    made.Name = data.name
+    made.Archivable = false
+    made:AddTag(utility.CLEANUP_TAG)
+    made.Parent = workspace
+    holder = made
+
+    return made
+  end
+
+  -- the holder goes once the play is over and nothing is left in it
+  const function settle()
+    if not done or holder == nil or next(live) ~= nil or #parts > 0 then
+      return
+    end
+
+    holder:Destroy()
+    holder = nil
+  end
+
+  const function remove(copy: Instance)
+    const out = live[copy]
+
+    if out == nil then
+      return
+    end
+
+    live[copy] = nil
+    out:Destroy()
+    settle()
+  end
+
+  const function dropParts()
+    for _, entry in parts do
+      entry.clone:Destroy()
+    end
+
+    table.clear(parts)
+  end
+
+  const function apply(frame: number)
+    for _, entry in parts do
+      entry.clone:PivotTo(place.partAt(entry.first, entry.keys, frame))
+    end
+  end
+
+  const function off(index: number)
+    const copy = holds[index]
+
+    if copy == nil then
+      return
+    end
+
+    holds[index] = nil
+
+    const fade = place.fadeOf(copy)
+
+    host.disable(copy)
+    task.delay(fade, remove, copy)
+  end
+
+  const function clip(index: number, frame: number)
+    const item = plan.clips[index]
+    const effect = read.found[item]
+
+    if effect == nil then
+      return
+    end
+
+    const group = read.groupOf[item]
+    const rig = rigs[group]
+    const follows = item.attach ~= format.ATTACH_WORLD and item.attach ~= format.CAMERA
+    local parent: Instance? = nil
+
+    if follows then
+      if rig.model == nil then
+        warnOnce(
+          group,
+          if group.kind == format.RIG
+            then `rig {group.name} has no model mapped, so its followed clips are skipped`
+            else `{group.name} has no rig to follow, so its followed clips are skipped`
+        )
+
+        return
+      end
+
+      parent = place.followParent(effect, rig.model)
+
+      if parent == nil then
+        warnOnce(item, `{rowName(group, item)}'s place in {rig.model.Name} is missing, so it is skipped`)
+
+        return
+      end
+    end
+
+    const copy = effect:Clone()
+
+    place.quiet(copy)
+
+    if item.attach == format.ATTACH_WORLD then
+      const offsetBy = if typeof(item.offset) == "CFrame" then item.offset else CFrame.identity
+      const out = place.world(effect, copy, keys.world(rootAt(rig, frame), offsetBy))
+
+      out.Parent = holderOf()
+      live[copy] = out
+    else
+      copy.Parent = if follows then parent else workspace.CurrentCamera
+      live[copy] = copy
+    end
+
+    if item.mode == format.HOLD then
+      off(index)
+      host.enable(copy, { clock = playClock })
+      holds[index] = copy
+
+      return
+    end
+
+    const ok, env = pcall(host.emit, copy, { clock = playClock })
+
+    if not ok then
+      remove(copy)
+      logger.warn(`{rowName(group, item)} failed to play: {env}`)
+
+      return
+    end
+
+    emits[env] = true
+    env.Finished:finally(function()
+      emits[env] = nil
+      remove(copy)
+    end)
+  end
+
+  const function part(index: number, frame: number)
+    const item = plan.parts[index]
+    const source = read.found[item]
+
+    if source == nil then
+      return
+    end
+
+    const clone = source:Clone() :: PVInstance
+    const entry: Part = { clone = clone, first = rootAt(rigs[read.groupOf[item]], frame), keys = item.keys }
+
+    untagItems(clone)
+    anchor(clone)
+    clone:PivotTo(place.partAt(entry.first, entry.keys, state.frame))
+    clone.Parent = holderOf()
+    table.insert(parts, entry)
+  end
+
+  const function event(index: number)
+    const signal = signals[plan.events[index].name]
+
+    if signal then
+      signal:Fire()
+    end
+  end
+
+  const function fire(mark: timeline.Mark)
+    if mark == LAP then
+      dropParts()
+    elseif mark.kind == "clip" then
+      clip(mark.index, mark.frame)
+    elseif mark.kind == "off" then
+      off(mark.index)
+    elseif mark.kind == "part" then
+      part(mark.index, mark.frame)
+    else
+      event(mark.index)
+    end
+  end
+
+  const function finish()
+    if done then
+      return
+    end
+
+    done = true
+    ending = false
+    compute:Disconnect()
+    emitting:Disconnect()
+
+    for index in holds do
+      off(index)
+    end
+
+    clock.drop(playClock)
+    dropParts()
+    settle()
+    ended:Fire()
+  end
+
+  -- on real time: the track, or the play clock's factor, says how far it went
+  const function step(deltaTime: number)
+    const seconds = deltaTime * clock.factorOf(playClock)
+    local hit: { timeline.Mark }
+
+    -- the first reading that is not playing is the last one taken: after a
+    -- Stop the track's time runs on through its fade
+    if track and state.following then
+      reading.time = track.TimePosition
+      reading.playing = track.IsPlaying
+      reading.speed = track.Speed
+      reading.length = track.Length
+      reading.looped = track.Looped
+
+      hit = timeline.follow(state, plan, reading, offset, seconds)
+    else
+      hit = timeline.own(state, plan, seconds)
+    end
+
+    if state.speed ~= speed then
+      speed = state.speed
+      clock.setSpeed(playClock, speed)
+    end
+
+    -- a wrap's marks above the frame it landed on are the last lap's
+    local wrapped = state.lap ~= lap
+
+    lap = state.lap
+
+    for _, mark in hit do
+      if wrapped and mark.frame <= state.frame then
+        wrapped = false
+        table.insert(pending, LAP)
+      end
+
+      table.insert(pending, mark)
+    end
+
+    if wrapped then
+      table.insert(pending, LAP)
+    end
+
+    apply(state.frame)
+
+    if state.ended then
+      ending = true
+    end
+  end
+
+  -- a play whose step fails ends, rather than holding its copies for good
+  compute = scheduler.add("compute", function(deltaTime: number)
+    const ok, err = pcall(step, deltaTime)
+
+    if not ok then
+      logger.warn(`{data.name} stopped playing: {err}`)
+      finish()
+    end
+  end, 0, nil, false, clock.REAL)
+
+  -- in the emit phase, as a loop's ticks are, so a copy's pieces start with
+  -- the frame's other emits
+  emitting = scheduler.add("emit", function()
+    for _, mark in pending do
+      if done then
+        break
+      end
+
+      const ok, err = pcall(fire, mark)
+
+      if not ok then
+        logger.warn(`a {mark.kind} at frame {mark.frame} of {data.name} failed to play: {err}`)
+      end
+    end
+
+    table.clear(pending)
+
+    if ending then
+      finish()
+    end
+  end, 0, nil, false, clock.REAL)
+
+  const handle = {}
+
+  handle.Ended = ended
+
+  function handle.Stop(_: any)
+    finish()
+  end
+
+  function handle.Clear(_: any)
+    finish()
+
+    for env in emits do
+      env.Clear()
+    end
+
+    table.clear(emits)
+
+    for _, out in live do
+      out:Destroy()
+    end
+
+    table.clear(live)
+
+    for thread in running do
+      task.cancel(thread)
+    end
+
+    table.clear(running)
+    settle()
+  end
+
+  function handle.IsPlaying(_: any)
+    return not done
+  end
+
+  function handle.GetEventSignal(_: any, name: string)
+    if type(name) ~= "string" then
+      logger.error(`GetEventSignal takes an event's name, not a {typeof(name)}`)
+    end
+
+    const signal = signals[name] or GoodSignal.new()
+
+    signals[name] = signal
+
+    return signal
+  end
+
+  return table.freeze(handle) :: any
+end
+
+-- read and resolved once; every Play lays it out again
+function player.new(folder: Instance, host: Host): Sequence
+  const read = readOf(folder)
+  const sequence = {}
+
+  function sequence.Play(self: any, given: unknown?)
+    if self ~= sequence then
+      logger.error("Play is a method: call it as sequence:Play(options)")
+    end
+
+    return play(read, host, given)
+  end
+
+  return table.freeze(sequence) :: any
+end
+
+return player

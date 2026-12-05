@@ -367,6 +367,75 @@ export function cacheAttributes(obj: Instance, shallow: boolean): void;
 export function restoreAttributes(obj: Instance, shallow?: boolean): void;
 
 /**
+ * The table Play takes. Every level errors on a key it does not know, naming it and where.
+ */
+export interface PlayOptions {
+  /**
+   * The point the sequence is laid out from, read once at Play: a CFrame, or a Model (its root), BasePart or Attachment. Omitted, the first rig's model's root as it stands.
+   */
+  origin?: CFrame | Model | BasePart | Attachment;
+  /**
+   * Per rig group, by its name in the sequencer. A rig left out still places its world effects and keyed parts from its spot; its followed effects are skipped.
+   */
+  rigs?: Record<string, RigOptions>;
+}
+
+/**
+ * One rig group's character in a Play.
+ */
+export interface RigOptions {
+  /**
+   * The model that plays the rig group; its followed effects ride it.
+   */
+  model: Model;
+  /**
+   * The track it plays. The first rig in the sequencer's order with one drives the sequence at the track's time and speed; with none, the sequence runs on its own clock.
+   */
+  track?: AnimationTrack;
+}
+
+/**
+ * One play of a sequence.
+ */
+export interface SequenceHandle {
+  /**
+   * End it as a track stopped early does: unreached effects are dropped, held effects fade, running emits finish, keyed parts go, Ended fires.
+   */
+  Stop(): void;
+  /**
+   * Stop, and clear every running emit and held effect at once.
+   */
+  Clear(): void;
+  /**
+   * Whether it is still playing.
+   */
+  IsPlaying(): boolean;
+  /**
+   * Fires once when it ends: run out, its track stopped, or stopped or cleared here.
+   */
+  Ended: Signal<[]>;
+  /**
+   * Fires each time it reaches an event of this name.
+   */
+  GetEventSignal(name: string): Signal<[]>;
+}
+
+/**
+ * A sequence the sequencer exported, read once and played on each client.
+ */
+export interface Sequence {
+  /**
+   * Play it on this client. Errors on the server, before init, and with no origin and no model for the first rig.
+   */
+  Play(options?: PlayOptions): SequenceHandle;
+}
+
+/**
+ * Read an exported sequence: the export Folder, or the sequence folder in it. Errors when it needs a newer forge-vfx.
+ */
+export function sequence(folder: Instance): Sequence;
+
+/**
  * A registered effect, built-in or custom, as the runtime holds it.
  */
 export interface RegisteredEffect {

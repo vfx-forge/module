@@ -19,7 +19,7 @@ The emit module is licensed under the [VFX Forge Developer License 2.0](https://
 Add it under `[dependencies]` in your `wally.toml`:
 
 ```toml
-ForgeVFX = "zilibobi/forge-vfx@3.2.0"
+ForgeVFX = "zilibobi/forge-vfx@3.3.0"
 ```
 
 #### npm (TypeScript)
@@ -49,3 +49,41 @@ vfx.emit(workspace.Effect)
 ```
 
 An emit given a seed (`vfx.emit(workspace.Effect, { seed = 7 })`) takes every random value the module draws from it, so two emits with one seed play alike (a ParticleEmitter's own particles and a custom effect's own draws excepted).
+
+## Sequences
+
+A sequence made in the VFX Forge sequencer is exported as one model file. Put the export in ReplicatedStorage, init the module on each client, and play it there: the server tells every client to play (a RemoteEvent), and each client plays it for itself. `Play` errors on the server.
+
+Everything in a sequence is laid out from one point, its origin. In Studio that is the root of the first rig in the sequencer (the model's PrimaryPart, else its HumanoidRootPart) where it stands before the sequence moves it. In game you pass `origin` (a CFrame, a Model, a BasePart or an Attachment, read once at `Play`), or leave it out to play from the first rig's model as it stands. Each rig is mapped by its name in the sequencer to the Model that plays it; the first rig given a `track` drives the sequence at the track's time and speed, and without one the sequence runs on its own clock.
+
+An ability, played from the character with no origin:
+
+```luau
+local sequence = vfx.sequence(ReplicatedStorage.Slash)
+local track = character.Humanoid.Animator:LoadAnimation(slashAnimation)
+
+sequence:Play({ rigs = { notk = { model = character, track = track } } })
+track:Play()
+```
+
+A cutscene at a marker Part in the map, with two rigs:
+
+```luau
+local handle = vfx.sequence(ReplicatedStorage.Duel):Play({
+	origin = workspace.Arena.StageMark,
+	rigs = {
+		hero = { model = hero, track = heroTrack },
+		villain = { model = villain },
+	},
+})
+
+handle:GetEventSignal("Clash"):Connect(function()
+	-- the game's own reaction to the sequence's Clash event
+end)
+
+handle.Ended:Once(function()
+	-- the cutscene is over
+end)
+```
+
+A rig left out of `rigs` still places its world effects and keyed parts from where the sequence lays it out; only its followed effects, which need a model, are skipped. `handle:Stop()` ends the sequence as a stopped track does, and `handle:Clear()` also clears everything it is playing at once.

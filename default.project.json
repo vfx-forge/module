@@ -3,8 +3,8 @@
   "tree": {
     "$path": "src",
     "$attributes": {
-      "Version": "3.2.0",
-      "Capabilities": "outlast"
+      "Version": "3.3.0",
+      "Capabilities": "outlast sequence"
     },
 
     "pkg": {
