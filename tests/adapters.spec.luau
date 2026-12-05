@@ -106,6 +106,66 @@ harness.suite(function()
     end)
   end)
 
+  harness.describe("the beam adapter under a reel", function()
+    -- a beam whose offsets are kept, since the engine has no getter for one
+    local function scrolling()
+      local beam = { TextureSpeed = 2, offsets = {} :: { number } }
+
+      function beam.SetTextureOffset(self: any, offset: number)
+        table.insert(self.offsets, offset)
+      end
+
+      return beam
+    end
+
+    test("holds the engine's scroll and places the offset where the reel's time says", function()
+      local reel = scheduler.reel()
+      local emit = lifetime.emit(nil, reel.clock)
+      local fx = lifetime.effect(emit, 0, nil)
+      local beam = scrolling()
+
+      reel.setLive(false)
+
+      local _, place = adapters.beam(fx, beam, 2, false)
+
+      expect(beam.TextureSpeed).toBe(0)
+
+      place(0.5)
+      reel.frame(0.1)
+      reel.frame(0.1)
+
+      expect(near(beam.offsets[#beam.offsets], 0.1)).toBe(true)
+
+      -- real frames move nothing
+      scheduler.frame(1)
+
+      expect(near(beam.offsets[#beam.offsets], 0.1)).toBe(true)
+
+      lifetime.clear(emit)
+      reel.destroy()
+    end)
+
+    test("scrolls on from an offset written again, at a speed set since", function()
+      local reel = scheduler.reel()
+      local emit = lifetime.emit(nil, reel.clock)
+      local fx = lifetime.effect(emit, 0, nil)
+      local beam = scrolling()
+
+      local set, place = adapters.beam(fx, beam, 2, false)
+
+      reel.frame(0.25)
+      place(0)
+      set(4)
+      reel.frame(0.25)
+
+      expect(near(beam.offsets[#beam.offsets], -1)).toBe(true)
+      expect(beam.TextureSpeed).toBe(0)
+
+      lifetime.clear(emit)
+      reel.destroy()
+    end)
+  end)
+
   harness.describe("the particle adapter", function()
     test("below 1 the TimeScale carries the clock, exact for live particles", function()
       local emit, fx = effect()

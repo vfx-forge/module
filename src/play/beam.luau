@@ -204,7 +204,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
 
   scope.effects.emitNested(obj, scope.depth + 1, scope, children, ref)
 
-  local setTexSpeed = adapters.beam(scope, obj, texSpeed.at(0), texSpeed.animated)
+  local setTexSpeed, setTexOffset = adapters.beam(scope, obj, texSpeed.at(0), texSpeed.animated)
 
   if texSpeed.animated then
     tween.drive(scope, texSpeed, setTexSpeed)
@@ -405,9 +405,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   -- after the flipbook's first frame: on a beam with no texture yet the call
   -- does nothing. a still row is written once, here; a modifier writes it
   -- every frame from here on
-  tween.drive(scope, attrs.TextureOffset, function(v: number)
-    obj:SetTextureOffset(v)
-  end)
+  tween.drive(scope, attrs.TextureOffset, setTexOffset)
 
   -- a Speed resting at 0 for good ends the beam rather than holding it
   tween.wait(scope, curve.new(math.max(duration, flipbookDuration), "linear"))

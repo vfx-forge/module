@@ -273,23 +273,56 @@ end
 -- a pause stops it. written at once when the row is animated, the factor is
 -- not 1 or the row rests away from the property (a modifier holding one value
 -- is not animated, and the copy still wears the property), and on every change
--- of the factor after. answers what sets the authored TextureSpeed
-function adapters.beam(scope: lifetime.effect, obj: any, base: number, animated: boolean): (base: number) -> ()
+-- of the factor after. under a reel the engine's scroll, which runs on real
+-- time, is held at 0 and the offset is placed by hand on each of the reel's
+-- frames, where the scroll would stand: the last offset written, less the
+-- speed times the clock's time since (measured: an offset falls by
+-- TextureSpeed a second, in cycles, and a TextureSpeed of 0 holds it where it
+-- is). answers what sets the authored TextureSpeed and what sets the offset
+function adapters.beam(
+  scope: lifetime.effect,
+  obj: any,
+  base: number,
+  animated: boolean
+): ((base: number) -> (), (offset: number) -> ())
   local timeline = scope.clock
+  const reel = timeline.reel
 
-  local function apply()
-    obj.TextureSpeed = base * clock.factorOf(timeline)
+  if reel == nil then
+    local function apply()
+      obj.TextureSpeed = base * clock.factorOf(timeline)
+    end
+
+    if animated or clock.factorOf(timeline) ~= 1 or obj.TextureSpeed ~= base then
+      apply()
+    end
+
+    lifetime.hold(scope, clock.watch(timeline, apply))
+
+    return function(value: number)
+      base = value
+      apply()
+    end, function(offset: number)
+      obj:SetTextureOffset(offset)
+    end
   end
 
-  if animated or clock.factorOf(timeline) ~= 1 or obj.TextureSpeed ~= base then
-    apply()
-  end
+  local offset = 0
+  local scrolled = 0
 
-  lifetime.hold(scope, clock.watch(timeline, apply))
+  obj.TextureSpeed = 0
+
+  lifetime.step(scope, function(deltaTime: number)
+    scrolled += base * deltaTime
+    obj:SetTextureOffset(offset - scrolled)
+  end)
 
   return function(value: number)
     base = value
-    apply()
+  end, function(value: number)
+    offset = value
+    scrolled = 0
+    obj:SetTextureOffset(value)
   end
 end
 
