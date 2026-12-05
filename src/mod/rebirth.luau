@@ -446,18 +446,21 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       end
     end
 
-    const acceleration = obj.Acceleration
     const drag = obj.Drag
-    const wind = if obj.WindAffectsDrag then toVector(workspace.GlobalWind) else vector.zero
+    local acceleration = obj.Acceleration
+    local breeze = if obj.WindAffectsDrag then workspace.GlobalWind else Vector3.zero
 
-    -- a locked particle moves in its carrier's frame
-    local pull = toVector(acceleration)
-
+    -- a locked particle moves in its carrier's frame, its pull and the wind
+    -- its drag leans toward with it
     if locked then
       const frame = if parent:IsA("Attachment") then parent.WorldCFrame else (parent :: BasePart).CFrame
 
-      pull = toVector(frame:VectorToObjectSpace(acceleration))
+      acceleration = frame:VectorToObjectSpace(acceleration)
+      breeze = frame:VectorToObjectSpace(breeze)
     end
+
+    const pull = toVector(acceleration)
+    const wind = toVector(breeze)
 
     const sizes = pointsOf(obj.Size)
     const clears = pointsOf(obj.Transparency)
