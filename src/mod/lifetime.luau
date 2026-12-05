@@ -965,6 +965,21 @@ function lifetime.restoreOf(obj: any, source: string, name: string)
   return target.restore
 end
 
+-- `v` as what a target goes back to once its writers leave, for an edit made
+-- beneath them that their writes would hide and then put back over.
+-- answers whether any writer holds the target, and does nothing if none does
+function lifetime.reauthor(obj: any, source: string, name: string, v: any)
+  const target = targetOf(obj, source, name, false)
+
+  if target == nil or #target.writers == 0 then
+    return false
+  end
+
+  target.restore = v
+
+  return true
+end
+
 local function unhook(hook: WriteHook)
   if not hook.Connected then
     return
