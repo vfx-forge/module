@@ -382,6 +382,7 @@ harness.suite(function()
 
       expect(obj.LocalTransparencyModifier).toBe(1)
       expect(reel.settled()).toBe(false)
+      expect(reel.shown()).toBe(true)
 
       reel.frame(0.2)
       scheduler.frame(0.1)

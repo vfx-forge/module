@@ -188,7 +188,7 @@ function adapters.particle(
     -- that frame), so a host reading this after the frame's render steps sees
     -- a picture that is on screen
     const function watch()
-      reel.waiting[ages] = if not reel.live and ages.shown ~= ages.elapsed then true else nil
+      reel.waiting[ages] = if not reel.live and ages.shown ~= ages.elapsed then "show" else nil
     end
 
     const function showNow()
@@ -267,7 +267,7 @@ function adapters.particle(
     const writer = lifetime.write(scope, obj, "property", "LocalTransparencyModifier")
 
     veil = writer
-    reel.waiting[hidden] = true
+    reel.waiting[hidden] = "veil"
     lifetime.set(writer, 1)
   end
 

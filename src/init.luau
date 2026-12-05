@@ -22,6 +22,7 @@ local logger = require("@mod/logger")
 local retime = require("@mod/retime")
 local resize = require("@mod/resize")
 local recolor = require("@mod/recolor")
+local rebirth = require("@mod/rebirth")
 local utility = require("@mod/utility")
 local adapters = require("@mod/adapters")
 local lifetime = require("@mod/lifetime")
@@ -262,6 +263,10 @@ function api.deinit()
   if services then
     services.mover.clear()
   end
+
+  -- after every effect has let its copies go, so none is left frozen in the
+  -- place with its particles
+  rebirth.stop()
 
   Sound.deinit()
   CameraShake.deinit()

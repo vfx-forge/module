@@ -65,12 +65,12 @@ export type Reel = {
   veiled: boolean,
 
   -- what under it is not on screen yet as its frames left it, each by a key
-  -- of whoever holds it back: hidden by the veil, or not yet put in the air
-  -- at the time it stands at. what is put in the air at the start of a
-  -- frame's render steps is drawn in that frame, so a host that reads this
-  -- after them, keeping an older picture up meanwhile, lets that go once
-  -- there is none
-  waiting: { [any]: true },
+  -- of whoever holds it back and why: "veil" while hidden paying its age,
+  -- "show" while not yet put in the air at the time it stands at. what is
+  -- put in the air at the start of a frame's render steps is drawn in that
+  -- frame, so a host that reads this after them, keeping an older picture up
+  -- meanwhile, lets that go once there is none
+  waiting: { [any]: "show" | "veil" },
 
   -- fired as it is destroyed, before its steps let go, so what was emitted
   -- under it is cleared rather than left standing
@@ -82,6 +82,9 @@ export type Reel = {
 
   -- whether nothing under it is waiting to be seen
   settled: () -> boolean,
+
+  -- whether all of it that is not veiled is on screen
+  shown: () -> boolean,
 
   destroy: () -> (),
 }
@@ -535,6 +538,16 @@ function scheduler.reel(): Reel
 
     settled = function()
       return next(reel.waiting) == nil
+    end,
+
+    shown = function()
+      for _, why in reel.waiting do
+        if why == "show" then
+          return false
+        end
+      end
+
+      return true
     end,
 
     destroy = function()

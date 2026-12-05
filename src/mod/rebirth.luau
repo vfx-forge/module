@@ -97,6 +97,10 @@ local holder: BasePart? = nil
 -- copies a released emitter let go, cleared and under the holder
 const FREE: { Copy } = {}
 
+-- every copy made and not destroyed, so a stop takes away the ones a carrier
+-- holds too
+const MADE: { [Copy]: true } = {}
+
 local function holderOf(): BasePart
   local part = holder
 
@@ -364,6 +368,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       emitter.Parent = point
 
       copy = { point = point, emitter = emitter }
+      MADE[copy :: Copy] = true
     end
 
     const emitter = (copy :: Copy).emitter
@@ -576,6 +581,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
           copy.point.Parent = holderOf()
           table.insert(FREE, copy)
         else
+          MADE[copy] = nil
           copy.point:Destroy()
         end
       end
@@ -587,6 +593,23 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
   }
 
   return ages
+end
+
+-- every copy and the holder destroyed, as the module unloads: neither is
+-- saved, but each would stand in the session's place for good, a carrier's
+-- with particles in the air
+function rebirth.stop()
+  for copy in MADE do
+    copy.point:Destroy()
+  end
+
+  table.clear(MADE)
+  table.clear(FREE)
+
+  if holder ~= nil then
+    holder:Destroy()
+    holder = nil
+  end
 end
 
 return rebirth
