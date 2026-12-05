@@ -72,18 +72,6 @@ function guard.engage(rights: any?)
   guard.on = true
 end
 
--- whether a write needing `capabilities` is one any script outside a sandbox
--- may make: none, or Basic
-function guard.basic(capabilities: any): boolean
-  if capabilities == nil then
-    return false
-  end
-
-  const spelled = tostring(capabilities)
-
-  return spelled == "" or spelled == "Basic"
-end
-
 -- whether the runtime may write `obj`'s `name` for whatever asked it to: a
 -- guarded host writes only what its least rights may, and nothing of a script
 function guard.writable(obj: any, name: string): boolean

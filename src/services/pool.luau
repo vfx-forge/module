@@ -105,6 +105,20 @@ local loose: { [Instance]: true } = setmetatable({}, { __mode = "k" }) :: any
 local sources: { [Instance]: Instance } = setmetatable({}, { __mode = "k" }) :: any
 const stripped: { [Instance]: Stripped } = {}
 
+-- Basic, which every script outside a sandbox holds, made at its first use
+local Basic: any = nil
+
+-- whether any script outside a sandbox may make a write needing `capabilities`:
+-- whether Basic holds them all, which it does for an empty set
+const function basic(capabilities: any): boolean
+  if Basic == nil then
+    -- selene: allow(undefined_variable)
+    Basic = SecurityCapabilities.new(Enum.SecurityCapability.Basic)
+  end
+
+  return Basic:Contains(capabilities)
+end
+
 pool.engine = {
   folder = function(scope: { any })
     local made = Instance.new("Folder")
@@ -166,8 +180,7 @@ pool.engine = {
         continue
       end
 
-      -- no capability, or Basic, which every script outside a sandbox holds
-      if not guard.basic(permits.Write) then
+      if not basic(permits.Write) then
         continue
       end
 
@@ -199,8 +212,7 @@ pool.engine = {
         continue
       end
 
-      -- no capability, or Basic, which every script outside a sandbox holds
-      if permits ~= nil and guard.basic(permits.Write) then
+      if permits ~= nil and permits.Write ~= nil and basic(permits.Write) then
         table.insert(list, property.Name)
       end
     end
