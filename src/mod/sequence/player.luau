@@ -761,8 +761,19 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
       out.Parent = holderOf()
       live[copy] = out
+    elseif follows then
+      copy.Parent = parent
+      live[copy] = copy
     else
-      copy.Parent = if follows then parent else workspace.CurrentCamera
+      -- what held a camera clip's effect under Studio's camera is not exported
+      if copy:IsA("ParticleEmitter") then
+        warnOnce(
+          item,
+          `{rowName(group, item)} is an emitter played straight under the camera, where it draws nothing: make the part holding it the clip's effect`
+        )
+      end
+
+      copy.Parent = workspace.CurrentCamera
       live[copy] = copy
     end
 
