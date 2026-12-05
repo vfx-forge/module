@@ -9,6 +9,7 @@ const place = require("@mod/sequence/place")
 const format = require("@mod/sequence/format")
 const options = require("@mod/sequence/options")
 const timeline = require("@mod/sequence/timeline")
+const event_code = require("@mod/sequence/event_code")
 
 const GoodSignal = require("@pkg/GoodSignal")
 
@@ -43,7 +44,7 @@ type Read = {
   plan: timeline.Plan,
   found: { [format.Item]: Instance },
   groupOf: { [format.Item]: format.Group },
-  events: ModuleScript?,
+  events: event_code.Entries,
 }
 
 const player = {}
@@ -204,6 +205,35 @@ const function resolve(
   return found, groupOf
 end
 
+-- the events module's tabs by event key; one that fails to load warns once
+-- and plays no code
+const function eventsOf(sequence: Instance): event_code.Entries
+  local module: ModuleScript? = nil
+
+  -- by name and class: a rig group's folder may be named Events too
+  for _, child in sequence:GetChildren() do
+    if child.Name == format.EVENTS and child:IsA("ModuleScript") then
+      module = child
+
+      break
+    end
+  end
+
+  if module == nil then
+    return {}
+  end
+
+  const entries, err = event_code.load(module)
+
+  if entries == nil then
+    logger.warn(`{module:GetFullName()} failed to load, so no event code runs: {err}`)
+
+    return {}
+  end
+
+  return entries
+end
+
 const function readOf(folder: Instance): Read
   const sequence = sequenceIn(folder)
   const data, refusal = format.read(sequence :: Folder)
@@ -228,14 +258,13 @@ const function readOf(folder: Instance): Read
   end
 
   const found, groupOf = resolve(sequence, read)
-  const module = sequence:FindFirstChildOfClass("ModuleScript")
 
   return {
     data = read,
     plan = timeline.plan(read),
     found = found,
     groupOf = groupOf,
-    events = if module and module.Name == format.EVENTS then module else nil,
+    events = eventsOf(sequence),
   }
 end
 
@@ -542,11 +571,33 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     table.insert(parts, entry)
   end
 
+  -- the signal first, then each tab of the event's code on a thread of its own
   const function event(index: number)
-    const signal = signals[plan.events[index].name]
+    const item = plan.events[index]
+    const signal = signals[item.name]
 
     if signal then
       signal:Fire()
+    end
+
+    const tabs = if type(item.key) == "string" then read.events[item.key] else nil
+
+    if type(tabs) ~= "table" then
+      return
+    end
+
+    for thread in running do
+      if coroutine.status(thread) == "dead" then
+        running[thread] = nil
+      end
+    end
+
+    for _, tab in tabs do
+      const thread = event_code.run(tab, item.name)
+
+      if coroutine.status(thread) ~= "dead" then
+        running[thread] = true
+      end
     end
   end
 
@@ -688,8 +739,11 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     table.clear(live)
 
+    -- a tab that called Clear is running, not waiting, and goes on to its end
     for thread in running do
-      task.cancel(thread)
+      if coroutine.status(thread) == "suspended" then
+        task.cancel(thread)
+      end
     end
 
     table.clear(running)

@@ -87,3 +87,5 @@ end)
 ```
 
 A rig left out of `rigs` still places its world effects and keyed parts from where the sequence lays it out; only its followed effects, which need a model, are skipped. `handle:Stop()` ends the sequence as a stopped track does, and `handle:Clear()` also clears everything it is playing at once.
+
+An event's code from the sequencer is in the export's `Events` module and runs as written: at the event the signal fires first, then each of the event's code tabs on a thread of its own, so a tab that waits never holds the next. An error is warned with the event's name, its tab and the line in that tab. The code is yours to make work in the game: it runs on the client, its `script` is the `Events` module, and what it emits is not the handle's, so `Clear` leaves it.

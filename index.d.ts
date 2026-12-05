@@ -415,7 +415,7 @@ export interface SequenceHandle {
    */
   Ended: Signal<[]>;
   /**
-   * Fires each time it reaches an event of this name.
+   * Fires each time it reaches an event of this name, before the event's own code runs.
    */
   GetEventSignal(name: string): Signal<[]>;
 }
