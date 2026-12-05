@@ -251,9 +251,14 @@ const function resolve(
   const found = {}
   const groupOf = {}
   const rigCopies = {}
+  const rigNamed = {}
 
   for _, group in data.groups do
     local copy: Instance? = nil
+
+    if group.kind == format.RIG then
+      rigNamed[group.name] = group
+    end
 
     if group.kind == format.RIG and group.tag then
       copy = find(group.tag, {}, `rig {group.name}`)
@@ -285,6 +290,20 @@ const function resolve(
         logger.warn(`{what} is a {inst.ClassName}, not a part or model, so it is skipped`)
       else
         found[item] = inst
+      end
+    end
+  end
+
+  -- the Model under Effects named for a rig stands in for it: the followed
+  -- effects and the references into the rig sit along its paths there
+  const effects = scope:FindFirstChild(format.EFFECTS)
+
+  if effects then
+    for _, holder in effects:GetChildren() do
+      const group = rigNamed[holder.Name]
+
+      if group and holder:IsA("Model") then
+        rigCopies[holder] = group
       end
     end
   end

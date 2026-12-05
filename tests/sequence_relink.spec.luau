@@ -7,6 +7,7 @@ const CFrame = harness.datatypes.CFrame
 
 -- where each grip sits on its hand in the export's rig copy
 const GRIP = CFrame.new(0, -1, 0.25)
+const TIP = CFrame.new(0, -1.5, 0)
 
 const function named(class: string, name: string, parent: Instance?): Instance
   const inst = harness.make(class, parent)
@@ -103,6 +104,30 @@ const function played(model: Model, inRig: boolean?): (Beam, player.Handle)
   return copy :: Beam, handle
 end
 
+-- an export as the sequencer writes it now, with no rig copy: a held Beam
+-- at frame 2 on a stand-in of Attacker's left grip under Effects, its other
+-- end on a stand-in of the right hand's tip there
+const function heldOutside(): Instance
+  const root = named("Folder", "Export")
+  const sequence = row(root, "Folder", "Seq", { version = 1, fps = 60, length = 30 })
+  const group = row(sequence, "Folder", "Attacker", { kind = "rig", order = 1, rest = CFrame.new() })
+
+  row(group, "Folder", "Arc", { kind = "clip", order = 1, frame = 2, tag = "VFXForgeItem_arc", mode = "hold" })
+
+  const holder = named("Model", "Attacker", named("Folder", "Effects", root))
+  const grip = named("Attachment", "Grip", named("Part", "LeftHand", holder)) :: Attachment
+  const tip = named("Attachment", "Tip", named("Part", "RightHand", holder)) :: Attachment
+  const beam = named("Beam", "Arc", grip) :: Beam
+
+  grip.CFrame = GRIP
+  tip.CFrame = TIP
+  beam:AddTag("VFXForgeItem_arc")
+  beam.Attachment0 = grip
+  beam.Attachment1 = tip
+
+  return root
+end
+
 harness.suite(function()
   describe("a followed clip's references", function()
     test("point at the mapped model's instances where they pointed into the rig copy", function()
@@ -177,6 +202,67 @@ harness.suite(function()
 
         expect(gripOf(model, "LeftHand")).toBe(nil)
         expect(gripOf(model, "RightHand")).toBe(nil)
+      end)
+
+      -- selene: allow(unscoped_variables, incorrect_standard_library_use)
+      Instance = constructor
+
+      if not ok then
+        error(err, 0)
+      end
+    end)
+
+    test("point into the mapped model where they pointed at a stand-in of the rig under Effects", function()
+      const constructor = Instance
+
+      -- selene: allow(unscoped_variables, incorrect_standard_library_use)
+      Instance = harness.datatypes.Instance
+
+      const ok, err = pcall(function()
+        for _, hasTip in { true, false } do
+          const model = rigOf("Character", { "LeftHand" })
+          const hand = named("Part", "RightHand", model)
+          const existing = if hasTip then named("Attachment", "Tip", hand) else nil
+          local copy: Beam? = nil
+
+          const host = {
+            setup = true,
+            emit = function() end,
+            enable = function(inst: Instance)
+              copy = inst :: Beam
+            end,
+            disable = function() end,
+          }
+
+          const handle = player.new(heldOutside(), host):Play({
+            origin = CFrame.new(),
+            rigs = { Attacker = { model = model } },
+          })
+
+          scheduler.start()
+
+          for _ = 1, 10 do
+            harness.render(1 / 60)
+          end
+
+          scheduler.stop()
+
+          const tip = hand:FindFirstChild("Tip") :: Attachment
+
+          expect((copy :: Beam).Parent).toBe(gripOf(model, "LeftHand"))
+          expect((copy :: Beam).Attachment0).toBe(gripOf(model, "LeftHand"))
+          expect((copy :: Beam).Attachment1).toBe(tip)
+
+          if existing then
+            expect(tip).toBe(existing)
+          else
+            expect(tip.CFrame).toBe(TIP)
+          end
+
+          handle:Clear()
+
+          expect(hand:FindFirstChild("Tip")).toBe(existing)
+        end
       end)
 
       -- selene: allow(unscoped_variables, incorrect_standard_library_use)

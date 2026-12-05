@@ -41,6 +41,7 @@ format.SEQUENCE_TAG = "VFXForgeSequence"
 format.ITEM_PREFIX = "VFXForgeItem_"
 format.SAVES = "ForgeAnimSaves"
 format.EVENTS = "Events"
+format.EFFECTS = "Effects"
 
 format.RIG = "rig"
 format.WORLD = "world"
