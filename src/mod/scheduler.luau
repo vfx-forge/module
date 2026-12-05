@@ -59,12 +59,18 @@ export type Reel = {
   live: boolean,
   liveChanged: GoodSignal.Signal<boolean>,
 
+  -- whether its frames run far ahead of what the engine has caught up with,
+  -- as a jump of a scrub does: what the engine owes for them is hidden until
+  -- it is paid, rather than shown playing out
+  veiled: boolean,
+
   -- fired as it is destroyed, before its steps let go, so what was emitted
   -- under it is cleared rather than left standing
   destroying: GoodSignal.Signal<>,
 
   frame: (deltaTime: number) -> (),
   setLive: (live: boolean) -> (),
+  setVeiled: (veiled: boolean) -> (),
   destroy: () -> (),
 }
 
@@ -473,6 +479,7 @@ function scheduler.reel(): Reel
     now = 0,
     live = true,
     liveChanged = GoodSignal.new(),
+    veiled = false,
     destroying = GoodSignal.new(),
 
     frame = function(deltaTime: number)
@@ -507,6 +514,10 @@ function scheduler.reel(): Reel
 
       reel.live = live
       reel.liveChanged:Fire(live)
+    end,
+
+    setVeiled = function(veiled: boolean)
+      reel.veiled = veiled
     end,
 
     destroy = function()

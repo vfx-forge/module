@@ -61,8 +61,10 @@ end
 -- while it is not live are owed to the particles and paid on real frames at
 -- a TimeScale of at most 1: a scrub forward shows them aged as it went, and
 -- a jump arrives late. never more than the longest a particle lives is owed,
--- past which what is in the air no longer changes. answers what sets the
--- authored TimeScale
+-- past which what is in the air no longer changes. what a veiled reel's
+-- frames owe is hidden, the emitter's LocalTransparencyModifier at 1, until
+-- it is paid, so a jump shows its picture once it stands at its age rather
+-- than playing out to it. answers what sets the authored TimeScale
 function adapters.particle(scope: lifetime.effect, obj: any, authored: number): (authored: number) -> ()
   local timeline = scope.clock
   local reel = timeline.reel
@@ -154,6 +156,30 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
     end
   end
 
+  -- the writer that hides the emitter while a veiled debt is paid
+  local veil: lifetime.writer? = nil
+
+  const function hide()
+    if veil ~= nil then
+      return
+    end
+
+    const writer = lifetime.write(scope, obj, "property", "LocalTransparencyModifier")
+
+    veil = writer
+    lifetime.set(writer, 1)
+  end
+
+  const function show()
+    const writer = veil
+
+    veil = nil
+
+    if writer ~= nil then
+      lifetime.leave(writer)
+    end
+  end
+
   local function stopPaying()
     local handle = payout
 
@@ -170,8 +196,16 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
   local function pay(deltaTime: number)
     if reel.live or owed <= OWED_EPSILON or deltaTime <= 0 then
       owed = 0
-      stopPaying()
+      paying = 0
       apply()
+
+      -- paid up, but the reel is still being run on to where it shows
+      if veil ~= nil and reel.veiled and not reel.live then
+        return
+      end
+
+      stopPaying()
+      show()
 
       return
     end
@@ -193,10 +227,25 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
 
     owed = math.min(owed + engine, math.max(obj.Lifetime.Max, 0))
 
-    if payout == nil and owed > OWED_EPSILON then
+    if owed <= OWED_EPSILON then
+      return
+    end
+
+    if reel.veiled then
+      hide()
+    end
+
+    if payout == nil then
       payout = scheduler.add("compute", pay, 0, nil, true, clock.REAL)
     end
   end)
+
+  -- what it emits as it joins a veiled reel is at its birth until a frame
+  -- owes it its age
+  if reel.veiled and not reel.live then
+    hide()
+    payout = scheduler.add("compute", pay, 0, nil, true, clock.REAL)
+  end
 
   lifetime.hold(scope, stopPaying)
 
@@ -206,6 +255,7 @@ function adapters.particle(scope: lifetime.effect, obj: any, authored: number): 
       owed = 0
       stopPaying()
       apply()
+      show()
     end)
   )
 
