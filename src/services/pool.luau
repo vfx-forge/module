@@ -167,9 +167,7 @@ pool.engine = {
       end
 
       -- no capability, or Basic, which every script outside a sandbox holds
-      local write = tostring(permits.Write)
-
-      if write ~= "" and write ~= "Basic" then
+      if not guard.basic(permits.Write) then
         continue
       end
 
@@ -196,14 +194,13 @@ pool.engine = {
     for _, property in found do
       const kind = property.Type
       const permits = property.Permits
-      const write = if permits ~= nil and permits.Write ~= nil then tostring(permits.Write) else nil
 
       if kind == nil or kind.ScriptType ~= "Instance" or property.Name == "Parent" then
         continue
       end
 
       -- no capability, or Basic, which every script outside a sandbox holds
-      if write == "" or write == "Basic" then
+      if permits ~= nil and guard.basic(permits.Write) then
         table.insert(list, property.Name)
       end
     end

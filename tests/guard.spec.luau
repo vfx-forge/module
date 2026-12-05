@@ -120,4 +120,77 @@ harness.suite(function()
       end)
     end)
   end)
+
+  harness.describe("a guarded host's writes", function()
+    const ENGINE = guard.engine
+
+    -- the engine as a spec spells a class's write capabilities
+    const function permits(writes: { [string]: { [string]: string } })
+      guard.engine = {
+        writes = function(class: string)
+          return writes[class]
+        end,
+      }
+    end
+
+    test("reach any property where no host turned the guard on", function()
+      const part = harness.make("Part")
+
+      expect(guard.writable(part, "Sandboxed")).toBe(true)
+      expect(guard.writable(harness.make("Script"), "Name")).toBe(true)
+    end)
+
+    test("reach only what any script may write, never a sandbox or a script", function()
+      permits({
+        Part = { Transparency = "Basic", Size = "", Locked = "PluginSecurity", Sandboxed = "Basic" },
+        Folder = { Name = "Basic", Capabilities = "Basic", Parent = "Basic" },
+        Script = { Name = "Basic", Enabled = "Basic" },
+      })
+
+      guarded(function()
+        const part = harness.make("Part")
+        const folder = harness.make("Folder")
+
+        expect(guard.writable(part, "Transparency")).toBe(true)
+        expect(guard.writable(part, "Size")).toBe(true)
+        expect(guard.writable(part, "Locked")).toBe(false)
+        expect(guard.writable(part, "NotAProperty")).toBe(false)
+
+        -- whatever the engine says of them
+        expect(guard.writable(part, "Sandboxed")).toBe(false)
+        expect(guard.writable(folder, "Capabilities")).toBe(false)
+        expect(guard.writable(folder, "Parent")).toBe(false)
+        expect(guard.writable(harness.make("Script"), "Enabled")).toBe(false)
+
+        -- a class the engine cannot describe
+        expect(guard.writable(harness.make("Model"), "Name")).toBe(false)
+      end)
+
+      guard.engine = ENGINE
+    end)
+
+    test("leave a refused property as it was through a writer, as an animator writes", function()
+      permits({ Folder = { Name = "Basic" } })
+
+      guarded(function()
+        const folder = harness.make("Folder") :: any
+        const emit = lifetime.emit(nil)
+        const fx = lifetime.effect(emit, 0, nil)
+
+        folder.Sandboxed = true
+
+        const refused = lifetime.write(fx, folder, "property", "Sandboxed", "keep")
+        const named = lifetime.write(fx, folder, "property", "Name", "keep")
+
+        expect(lifetime.set(refused, false)).toBe(false)
+        expect(lifetime.set(named, "Renamed")).toBe(true)
+        expect(folder.Sandboxed).toBe(true)
+        expect(folder.Name).toBe("Renamed")
+
+        lifetime.clear(emit)
+      end)
+
+      guard.engine = ENGINE
+    end)
+  end)
 end)

@@ -1,6 +1,7 @@
 local lazy = require("@mod/lazy")
 local attr = require("@mod/attributes")
 local clock = require("@mod/clock")
+local guard = require("@mod/guard")
 local logger = require("@mod/logger")
 local scheduler = require("@mod/scheduler")
 local timing_common = require("@mod/common/timing")
@@ -536,10 +537,15 @@ local function read(target: target)
 end
 
 -- the attribute arm goes through the cache-aware write, where every reader of
--- an attribute looks
+-- an attribute looks. a guarded host refuses a property no script may write,
+-- since the runtime writes with more rights than whoever named it
 local function put(target: target, v: any)
   if target.source ~= "property" then
     return (pcall(attr.set, target.obj, target.name, v))
+  end
+
+  if not guard.writable(target.obj, target.name) then
+    return false
   end
 
   return (pcall(writeProperty, target.obj, target.name, v))

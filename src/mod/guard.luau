@@ -1,11 +1,92 @@
 local logger = require("@mod/logger")
 
+-- never written for a guarded host, whatever the engine says of them: where
+-- an instance sits and runs, and what code it holds
+const NEVER = table.freeze({
+  Parent = true,
+  Source = true,
+  Sandboxed = true,
+  Capabilities = true,
+  LinkedSource = true,
+})
+
 const guard = {}
 
 -- on for a host whose runtime holds more rights than code that can change
 -- what it plays, as the plugin's does beside sandboxed effects. A game never
 -- turns it on, so nothing here changes how a game plays
 guard.on = false
+
+-- what the guard reaches the engine through, which a spec stands in
+guard.engine = {
+  -- each property of `class` to the capabilities a write of it needs, as the
+  -- engine spells them; nil when the engine cannot describe the class
+  writes = function(class: string): { [string]: string }?
+    const ok, found = pcall(function()
+      return game:GetService("ReflectionService"):GetPropertiesOfClass(class)
+    end)
+
+    if not ok then
+      return nil
+    end
+
+    const out = {}
+
+    for _, property in found do
+      const permits = property.Permits
+
+      if permits ~= nil and permits.Write ~= nil then
+        out[property.Name] = tostring(permits.Write)
+      end
+    end
+
+    return out
+  end,
+}
+
+-- each class's write capabilities, as the engine they were read from told
+const Writes: { [string]: { [string]: string } | false } = {}
+
+local readFrom = guard.engine
+
+-- whether a write needing `capabilities` is one any script outside a sandbox
+-- may make: none, or Basic
+function guard.basic(capabilities: any): boolean
+  if capabilities == nil then
+    return false
+  end
+
+  const spelled = tostring(capabilities)
+
+  return spelled == "" or spelled == "Basic"
+end
+
+-- whether the runtime may write `obj`'s `name` for whatever asked it to: a
+-- guarded host writes only what any script may, and nothing of a script
+function guard.writable(obj: any, name: string): boolean
+  if not guard.on or typeof(obj) ~= "Instance" then
+    return true
+  end
+
+  if NEVER[name] or obj:IsA("LuaSourceContainer") then
+    return false
+  end
+
+  if readFrom ~= guard.engine then
+    readFrom = guard.engine
+    table.clear(Writes)
+  end
+
+  const class = obj.ClassName
+  local writes = Writes[class]
+
+  if writes == nil then
+    writes = guard.engine.writes(class) or false
+    Writes[class] = writes
+  end
+
+  return writes ~= false and guard.basic((writes :: { [string]: string })[name])
+end
 
 -- false when `inst` is left sandboxed
 const function unsandboxed(inst: Instance): boolean
