@@ -31,7 +31,10 @@ local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
 local attributes = require("@mod/attributes")
 
--- the plugin reads a sequence folder through this one reader
+-- the plugin reads a sequence folder, finds its items and places them
+-- through these
+local _ = require("@mod/sequence/tags")
+local _ = require("@mod/sequence/place")
 local _ = require("@mod/sequence/format")
 
 local Beam = require("@vfx/beam")
