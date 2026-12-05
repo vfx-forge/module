@@ -1,11 +1,14 @@
 const pool = require("@srv/pool")
 const guard = require("@mod/guard")
+const resize = require("@mod/resize")
+const retime = require("@mod/retime")
 const harness = require("@tests/harness")
 const utility = require("@mod/utility")
 const lifetime = require("@mod/lifetime")
 const fake_pool = require("@tests/fake_pool")
 
 const test, expect = harness.test, harness.expect
+const NumberRange = harness.datatypes.NumberRange
 
 const LISTS = { Part = { "Transparency" }, Folder = {} }
 
@@ -291,6 +294,27 @@ harness.suite(function()
       end
 
       host.GetService = services
+    end)
+
+    test("leave a refused property as it was through a retime or a resize", function()
+      permits({ ParticleEmitter = { Rate = "Basic", Size = "Basic", Lifetime = "PluginSecurity", Speed = "UI" } })
+
+      guarded(function()
+        const emitter = harness.make("ParticleEmitter") :: any
+
+        emitter.Rate = 10
+        emitter.Lifetime = NumberRange.new(2, 4)
+        emitter.Speed = NumberRange.new(5, 5)
+
+        retime.apply(emitter, 2, 0.5)
+        resize.apply(emitter, 2)
+
+        expect(emitter.Rate).toBe(20)
+        expect(emitter.Lifetime == NumberRange.new(2, 4)).toBe(true)
+        expect(emitter.Speed == NumberRange.new(5, 5)).toBe(true)
+      end)
+
+      guard.engine = ENGINE
     end)
 
     test("leave a refused property as it was through a writer, as an animator writes", function()

@@ -1,6 +1,7 @@
 local attr = require("@mod/attributes")
 local knob = require("@mod/knob")
 local mods = require("@mod/mods")
+local guard = require("@mod/guard")
 local logger = require("@mod/logger")
 local utility = require("@mod/utility")
 local registry = require("@mod/registry")
@@ -47,8 +48,13 @@ retime.PROPERTY_UNITS = {
 }
 
 -- a property the instance does not have throws on the read, which is the
--- answer "nothing to scale"
+-- answer "nothing to scale". a custom effect's rows name properties its
+-- author chose, so a guarded host writes only what its least rights may
 local function scaleProperty(obj: any, name: string, f: number)
+  if not guard.writable(obj, name) then
+    return
+  end
+
   local ok, v = pcall(function()
     return obj[name]
   end)
