@@ -443,7 +443,7 @@ export interface RigOptions {
    */
   movement?: SequenceMovement;
   /**
-   * Whether the sequence loads and plays the rig's uploaded animation when no track is given; true when left out. The export carries the animation's id once it is uploaded, and the loaded track plays from the rig's start and stops when the sequence ends. A model with no Humanoid or AnimationController warns once and plays none. Pass false when the game plays its own animation without handing its track over.
+   * Whether the sequence loads and plays the rig's uploaded animation when no track is given; true when left out. The export carries the animation's id once it is uploaded, and the loaded track plays from the rig's start and stops when the sequence ends. A model with no Animator warns once and plays none. On another player's character nothing is loaded: the sequence follows that player's replicated track when it is playing at Play. Pass false when the game plays its own animation without handing its track over.
    */
   animate?: boolean;
 }

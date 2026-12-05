@@ -139,15 +139,10 @@ end
 -- the uploaded animation's asset id: a number, or digits with an optional
 -- rbxassetid:// before them
 const function animationIdOf(value: unknown): number?
-  local id: number? = nil
-
-  if type(value) == "number" then
-    id = value
-  elseif type(value) == "string" then
-    const digits = string.match(value, "^rbxassetid://(%d+)$") or string.match(value, "^(%d+)$")
-
-    id = if digits then tonumber(digits) else nil
-  end
+  const digits = if type(value) == "string"
+    then string.match(value, "^rbxassetid://(%d+)$") or string.match(value, "^(%d+)$")
+    else nil
+  const id = if type(value) == "number" then value elseif digits then tonumber(digits) else nil
 
   if id == nil or id < 1 or id ~= math.floor(id) or id == math.huge then
     return nil

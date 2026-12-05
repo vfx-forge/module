@@ -24,6 +24,8 @@ export type Host = {
   enable: (obj: Instance, options: any?) -> (),
   disable: (obj: Instance) -> (),
   load: ((model: Model, id: number) -> AnimationTrack?)?,
+  find: ((model: Model, id: number) -> AnimationTrack?)?,
+  ownerOf: ((model: Model) -> animate.Owner?)?,
 }
 
 export type Handle = {
@@ -398,6 +400,60 @@ const function anchor(inst: Instance)
   end
 end
 
+-- the rig's uploaded animation, and whether the play loaded it. another
+-- player's client plays that player's character, and a track it loads there
+-- replicates here: the play follows one that is playing and loads none, as
+-- a load here would play the animation twice
+const function animationOf(host: Host, group: format.Group, model: Model): (AnimationTrack?, boolean)
+  const id = group.animationId :: number
+  const ownerOf: (Model) -> animate.Owner? = host.ownerOf or animate.ownerOf
+  const find: (Model, number) -> AnimationTrack? = host.find or animate.find
+  const load: (Model, number) -> AnimationTrack? = host.load or animate.load
+
+  if ownerOf(model) == "other" then
+    return find(model, id), false
+  end
+
+  const ok, result = pcall(load, model, id)
+
+  if not ok then
+    logger.warn(`rigs.{group.name}'s animation failed to load, so it does not play: {result}`)
+
+    return nil, false
+  end
+
+  if result == nil then
+    logger.warn(`rigs.{group.name}.model has no Animator yet, so its animation does not play`)
+
+    return nil, false
+  end
+
+  return result, true
+end
+
+-- a loaded track and its Animation go once its fade is over, so plays never
+-- pile tracks up on one Animator
+const function release(track: AnimationTrack)
+  const fading = track.IsPlaying
+  const animation = track.Animation
+
+  const function drop()
+    track:Destroy()
+
+    if animation then
+      animation:Destroy()
+    end
+  end
+
+  track:Stop()
+
+  if fading then
+    track.Ended:Once(drop)
+  else
+    drop()
+  end
+end
+
 const function play(read: Read, host: Host, given: unknown?): Handle
   if not host.setup then
     logger.error("not initialized")
@@ -482,23 +538,22 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     rigs[group] = rig
     byName[group.name] = rig
 
-    local own = entry.track
+    local rigTrack = entry.track
+    local made = false
 
-    if own == nil and model and entry.animate and group.animationId then
-      own = (host.load or animate.load)(model, group.animationId)
-
-      if own then
-        table.insert(loaded, own)
-      else
-        logger.warn(`rigs.{group.name}.model has no Humanoid or AnimationController, so its animation does not play`)
-      end
+    if rigTrack == nil and model and entry.animate and group.animationId then
+      rigTrack, made = animationOf(host, group, model)
     end
 
-    if track == nil and own then
-      track = own
+    if made then
+      table.insert(loaded, rigTrack :: AnimationTrack)
+    end
+
+    if track == nil and rigTrack then
+      track = rigTrack
       offset = group.start
-    elseif own and own ~= entry.track then
-      table.insert(followers, { track = own, start = group.start, playing = false, speed = 1 })
+    elseif made then
+      table.insert(followers, { track = rigTrack :: AnimationTrack, start = group.start, playing = false, speed = 1 })
     end
   end
 
@@ -929,11 +984,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     dropParts()
 
     for _, each in loaded do
-      each:Stop()
-
-      if each.Animation then
-        each.Animation:Destroy()
-      end
+      release(each)
     end
 
     table.clear(loaded)
@@ -942,7 +993,8 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   end
 
   -- a loaded track that does not drive plays from the frame its rig starts
-  -- on, at the clock's speed, and from that frame again each lap
+  -- on, once the driver is seen playing, at the clock's speed, and from that
+  -- frame again each lap
   const function follow(wrapped: boolean)
     for _, follower in followers do
       if wrapped and follower.playing then
@@ -950,7 +1002,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
         follower.track:Stop()
       end
 
-      if not follower.playing and state.frame >= follower.start then
+      if not follower.playing and state.seen and state.frame >= follower.start then
         follower.playing = true
         follower.speed = 1
         follower.track:Play()
