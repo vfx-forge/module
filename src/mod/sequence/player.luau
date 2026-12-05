@@ -46,6 +46,7 @@ type Read = {
   plan: timeline.Plan,
   found: { [format.Item]: Instance },
   groupOf: { [format.Item]: format.Group },
+  rigCopies: { [Instance]: format.Group },
   events: event_code.Entries,
 }
 
@@ -53,6 +54,21 @@ const player = {}
 
 -- between the last lap's marks and the next's in one frame
 const LAP = {} :: timeline.Mark
+
+-- the properties that point at another instance, as the export points them
+-- at its own copies; a joint binds the parts it names
+const REFERENCES = {
+  { class = "Beam", properties = { "Attachment0", "Attachment1" }, joint = false },
+  { class = "Trail", properties = { "Attachment0", "Attachment1" }, joint = false },
+  { class = "Constraint", properties = { "Attachment0", "Attachment1" }, joint = true },
+  { class = "JointInstance", properties = { "Part0", "Part1" }, joint = true },
+  { class = "WeldConstraint", properties = { "Part0", "Part1" }, joint = true },
+  { class = "NoCollisionConstraint", properties = { "Part0", "Part1" }, joint = false },
+  { class = "ObjectValue", properties = { "Value" }, joint = false },
+  { class = "Highlight", properties = { "Adornee" }, joint = false },
+  { class = "BillboardGui", properties = { "Adornee" }, joint = false },
+  { class = "SurfaceGui", properties = { "Adornee" }, joint = false },
+}
 
 const function sequenceIn(folder: Instance): Instance
   if typeof(folder) ~= "Instance" then
@@ -110,12 +126,62 @@ const function rowName(group: format.Group, item: format.Item?): string
   return if item then `{group.name}.{item.name}` else group.name
 end
 
+-- false when `target` is not a class `property` takes
+const function pointAt(inst: Instance, property: string, target: Instance): boolean
+  return (pcall(function()
+    (inst :: any)[property] = target
+  end))
+end
+
+-- `target`'s path down from `root`, and its twin at that path in `model`:
+-- each step by name, a child of the same class first
+const function twinOf(root: Instance, target: Instance, model: Instance?): (Instance?, string)
+  const chain = {}
+  local at = target
+
+  while at ~= root do
+    table.insert(chain, 1, at)
+    at = at.Parent :: Instance
+  end
+
+  const names = {}
+  local found = model
+
+  for _, step in chain do
+    table.insert(names, step.Name)
+
+    if found == nil then
+      continue
+    end
+
+    local match: Instance? = nil
+
+    for _, child in found:GetChildren() do
+      if child.Name ~= step.Name then
+        continue
+      end
+
+      if child.ClassName == step.ClassName then
+        match = child
+
+        break
+      end
+
+      match = match or child
+    end
+
+    found = match
+  end
+
+  return found, if #names > 0 then table.concat(names, ".") else root.Name
+end
+
 -- every tag found in one walk of the export; a row in a rig group looks in
 -- that group's rig copy first, as Studio does
 const function resolve(
   sequence: Instance,
   data: format.Data
-): ({ [format.Item]: Instance }, { [format.Item]: format.Group })
+): ({ [format.Item]: Instance }, { [format.Item]: format.Group }, { [Instance]: format.Group })
   const wanted = {}
 
   for _, group in data.groups do
@@ -170,12 +236,17 @@ const function resolve(
 
   const found = {}
   const groupOf = {}
+  const rigCopies = {}
 
   for _, group in data.groups do
     local copy: Instance? = nil
 
     if group.kind == format.RIG and group.tag then
       copy = find(group.tag, {}, `rig {group.name}`)
+    end
+
+    if copy then
+      rigCopies[copy] = group
     end
 
     const scopes = if copy and copy:IsA("Model") then { copy } else {}
@@ -204,7 +275,7 @@ const function resolve(
     end
   end
 
-  return found, groupOf
+  return found, groupOf, rigCopies
 end
 
 -- the events module's tabs by event key; one that fails to load warns once
@@ -259,13 +330,14 @@ const function readOf(folder: Instance): Read
     names[group.name] = true
   end
 
-  const found, groupOf = resolve(sequence, read)
+  const found, groupOf, rigCopies = resolve(sequence, read)
 
   return {
     data = read,
     plan = timeline.plan(read),
     found = found,
     groupOf = groupOf,
+    rigCopies = rigCopies,
     events = eventsOf(sequence),
   }
 end
@@ -461,6 +533,63 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     logger.warn(message)
   end
 
+  -- a clone's references into a rig's copy in the export pointed at the same
+  -- path in the model the game mapped to it; one the model lacks stays and
+  -- warns. only a followed clip's joints move: any other copy is placed on
+  -- its own, and a joint would bind the game's model to it
+  const function relink(copy: Instance, what: string, joints: boolean)
+    if next(read.rigCopies) == nil then
+      return
+    end
+
+    const list = copy:GetDescendants()
+
+    table.insert(list, copy)
+
+    for _, inst in list do
+      for _, entry in REFERENCES do
+        if (entry.joint and not joints) or not inst:IsA(entry.class) then
+          continue
+        end
+
+        for _, property in entry.properties do
+          const target = (inst :: any)[property]
+
+          if target == nil or target == copy or target:IsDescendantOf(copy) then
+            continue
+          end
+
+          local root = target
+
+          while root and read.rigCopies[root] == nil do
+            root = root.Parent
+          end
+
+          if root == nil then
+            continue
+          end
+
+          const group = read.rigCopies[root]
+          const model = rigs[group].model
+          const twin, path = twinOf(root, target, model)
+
+          if twin and pointAt(inst, property, twin) then
+            continue
+          end
+
+          const lacks = if model
+            then `{model.Name} has no {target.ClassName} there`
+            else `rig {group.name} has no model mapped`
+
+          warnOnce(
+            `{what}:{inst.Name}:{property}:{path}`,
+            `{what}: {inst.Name}'s {property} points at {path} in rig {group.name}, and {lacks}, so it still points into the export`
+          )
+        end
+      end
+    end
+  end
+
   const function holderOf(): Folder
     if holder then
       return holder
@@ -563,6 +692,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     const copy = effect:Clone()
 
     place.quiet(copy)
+    relink(copy, rowName(group, item), follows)
 
     if item.attach == format.ATTACH_WORLD then
       const offsetBy = if typeof(item.offset) == "CFrame" then item.offset else CFrame.identity
@@ -615,6 +745,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
 
     untagItems(clone)
+    relink(clone, rowName(read.groupOf[item], item), false)
     anchor(clone)
     movement.out(entry, clone, movement.rootAt(rigs[read.groupOf[item]], frame), state.frame)
     clone.Parent = holderOf()
