@@ -20,9 +20,9 @@ local Ticks: { [Instance]: registry.Module } = {}
 local Wakes: { [Instance]: () -> () } = {}
 local Moves: { [Instance]: { any } } = {}
 
--- the reel and the seed an instance was switched on under, which its loop
--- ticks in and draws from, until it is switched off
-export type Options = { reel: scheduler.Reel?, seed: number? }
+-- the reel or the clock and the seed an instance was switched on under, which
+-- its loop ticks in and draws from, until it is switched off
+export type Options = { reel: scheduler.Reel?, seed: number?, clock: clock.Clock? }
 
 local Under: { [Instance]: Options } = {}
 
@@ -43,10 +43,10 @@ local service: any = nil
 
 -- the emit every tick of a passive loop is an effect of, never sealed: it lives
 -- as long as the instance stays enabled, and finished ticks take themselves out
--- of it. its ticks hang from the global clock, or from a reel's, and rank under
--- a one-shot emit's at the same priority
-function enabled_effects.token(reel: scheduler.Reel?, seed: number?): lifetime.emit
-  local token = lifetime.emit(nil, if reel ~= nil then reel.clock else nil, seed)
+-- of it. its ticks hang from a reel's clock, else from `above`, else from the
+-- global clock, and rank under a one-shot emit's at the same priority
+function enabled_effects.token(reel: scheduler.Reel?, seed: number?, above: clock.Clock?): lifetime.emit
+  local token = lifetime.emit(nil, if reel ~= nil then reel.clock else above, seed)
 
   token.constant = true
 
@@ -324,7 +324,8 @@ function enabled_effects.add(obj: Instance)
 
     local under = Under[obj]
     local reel = if under ~= nil then under.reel else nil
-    local token = enabled_effects.token(reel, if under ~= nil then under.seed else nil)
+    local token =
+      enabled_effects.token(reel, if under ~= nil then under.seed else nil, if under ~= nil then under.clock else nil)
 
     Tokens[token] = true
     Current[obj] = token
@@ -336,9 +337,11 @@ function enabled_effects.add(obj: Instance)
     -- order the engine never promises, and run before it the pieces a tick
     -- spawned took a frame of life their interval never counted, so each
     -- ended a frame ahead of the tick that took over from it. kept running
-    -- through a throw, as the connection was. under a reel it steps on the
-    -- reel's own clock, since the ticker counts the token's itself
-    local ticks = scheduler.add("emit", tick, 0, nil, true, if reel ~= nil then reel.clock else nil)
+    -- through a throw, as the connection was. under a reel, or a given clock
+    -- hanging below one, it steps on the reel's own clock, since the ticker
+    -- counts the token's itself
+    local within = token.clock.reel
+    local ticks = scheduler.add("emit", tick, 0, nil, true, if within ~= nil then within.clock else nil)
 
     Ticking[token] = true
     table.insert(tempScope, function()
@@ -404,12 +407,30 @@ function enabled_effects.resync()
   end
 end
 
+-- the options a loop runs under, nil for none that change how it ticks
+local function termsOf(options: Options?): Options?
+  if options == nil or (options.reel == nil and options.seed == nil and options.clock == nil) then
+    return nil
+  end
+
+  return options
+end
+
+local function sameTerms(given: Options?, was: Options?): boolean
+  if given == nil or was == nil then
+    return given == was
+  end
+
+  return given.reel == was.reel and given.seed == was.seed and given.clock == was.clock
+end
+
 -- a lightning, bezier or mesh instance's passive loop starts and stops with the
 -- switch, tagged or not, and in Studio's edit mode the tag follows it so the
 -- place saves as it was left. switched off in a running game, a tagged instance
 -- keeps its tag and its loop record, so Enabled set back on resumes it; an
 -- untagged one has its record removed. switched on with a reel, its loop
--- ticks only in that reel's frames, drawing from `options.seed`
+-- ticks only in that reel's frames, with a clock at that clock's speed, and
+-- draws from `options.seed`
 function enabled_effects.switch(obj: Instance, enabled: boolean, options: Options?)
   attr.set(obj, "Enabled", enabled)
 
@@ -436,8 +457,8 @@ function enabled_effects.switch(obj: Instance, enabled: boolean, options: Option
   end
 
   local was = Under[obj]
-  local given = if options ~= nil and (options.reel ~= nil or options.seed ~= nil) then options else nil
-  local same = if given == nil or was == nil then given == was else given.reel == was.reel and given.seed == was.seed
+  local given = termsOf(options)
+  local same = sameTerms(given, was)
 
   -- a loop already running under other terms starts again under these
   if not same then
@@ -461,8 +482,8 @@ end
 -- not running yet starts under them when it does
 function enabled_effects.borrow(obj: Instance, options: Options?)
   local was = Under[obj]
-  local given = if options ~= nil and (options.reel ~= nil or options.seed ~= nil) then options else nil
-  local same = if given == nil or was == nil then given == was else given.reel == was.reel and given.seed == was.seed
+  local given = termsOf(options)
+  local same = sameTerms(given, was)
 
   if same then
     return

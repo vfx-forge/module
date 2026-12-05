@@ -255,6 +255,33 @@ harness.suite(function()
       built.restore()
     end)
 
+    test("an emit under a given clock runs at that clock's speed", function()
+      local built = fresh()
+      registry.register(module("waits", "Folder", waiting(1)))
+
+      const timeline = clock.new(clock.global)
+
+      clock.setSpeed(timeline, 2)
+
+      local env
+      const warnings = harness.captureWarnings(function()
+        env = effects.emit(0, harness.make("Folder"), { clock = timeline })
+      end)
+
+      expect(#warnings).toBe(0)
+
+      scheduler.frame(0.25)
+
+      expect(env.Finished:getStatus()).toBe("Started")
+
+      scheduler.frame(0.25)
+
+      expect(env.Finished:getStatus()).toBe("Resolved")
+
+      clock.drop(timeline)
+      built.restore()
+    end)
+
     test("Pause stands the emit still and Resume picks it up where it stood", function()
       local built = fresh()
       local log = {}

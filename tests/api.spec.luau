@@ -372,6 +372,39 @@ harness.suite(function()
       end)
     end)
 
+    test("a loop switched on under a clock ticks at its speed", function()
+      passive(function(stand: any)
+        const fast = model()
+        const plain = model()
+        const timeline = clock.new(clock.global)
+
+        attr.set(fast, "Rate", 10)
+        attr.set(plain, "Rate", 10)
+        clock.setSpeed(timeline, 2)
+
+        stand.vfx.enable(fast, { clock = timeline })
+
+        -- a second of frames: ticks every frame at speed 2, every other one at 1
+        for _ = 1, 20 do
+          harness.render(0.051)
+        end
+
+        expect(stand.seen.passive).toBe(20)
+
+        stand.vfx.disable(fast)
+        stand.seen.passive = 0
+        stand.vfx.enable(plain)
+
+        for _ = 1, 20 do
+          harness.render(0.051)
+        end
+
+        expect(stand.seen.passive).toBe(10)
+
+        clock.drop(timeline)
+      end)
+    end)
+
     test("enable in edit mode adds the tag, and disable stops the loop and removes it", function()
       passive(function(stand: any)
         local m = model()

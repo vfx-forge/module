@@ -32,7 +32,7 @@ local BORN = table.freeze({})
 local TIMER = table.freeze({})
 
 -- the keys an emit's options table may hold
-local OPTIONS = { priority = true, budget = true, seed = true, reel = true }
+local OPTIONS = { priority = true, budget = true, seed = true, reel = true, clock = true }
 
 -- the seconds of one frame spent starting effects before the ones left wait
 -- for the next frame, so a large emit is spread over a few frames instead of
@@ -631,10 +631,10 @@ function effects.regionOf(fx: lifetime.effect): (Region?, {}?)
   return region, key
 end
 
--- the priority, the budget, the seed and the reel an emit's options table
--- asks for, every key it does not know and every value that is not a finite
--- number warned about
-local function optionsOf(options: { [any]: any }): (number?, number?, number?, scheduler.Reel?)
+-- the priority, the budget, the seed, the reel and the clock an emit's options
+-- table asks for, every key it does not know and every value that is not a
+-- finite number warned about
+local function optionsOf(options: { [any]: any }): (number?, number?, number?, scheduler.Reel?, clock.Clock?)
   for key in options do
     if OPTIONS[key] == nil then
       logger.warn(`emit has no option called {key}`)
@@ -645,6 +645,7 @@ local function optionsOf(options: { [any]: any }): (number?, number?, number?, s
   local budget = options.budget
   local seed = options.seed
   local reel = options.reel
+  local timeline = options.clock
 
   if priority ~= nil and (type(priority) ~= "number" or not numeric_common.finite(priority)) then
     logger.warn(`emit's priority must be a finite number, not {priority}`)
@@ -666,7 +667,12 @@ local function optionsOf(options: { [any]: any }): (number?, number?, number?, s
     reel = nil
   end
 
-  return priority, budget, seed, reel
+  if timeline ~= nil and (type(timeline) ~= "table" or type(timeline.factor) ~= "number") then
+    logger.warn(`emit's clock must be one the clock module made, not {timeline}`)
+    timeline = nil
+  end
+
+  return priority, budget, seed, reel, timeline
 end
 
 function effects.emit(depth: number, ...: any): types.EmitEnv
@@ -681,9 +687,10 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
 
   -- an options table ends the instances, told apart by being a table
   if type(last) == "table" then
-    local priority, budget, seed, reel = optionsOf(last)
+    local priority, budget, seed, reel, timeline = optionsOf(last)
 
-    emit = lifetime.emit(nil, if reel ~= nil then reel.clock else nil, seed)
+    -- a reel wins over a clock
+    emit = lifetime.emit(nil, if reel ~= nil then reel.clock else timeline, seed)
     emit.priority = priority or 0
     emitInto(emit, depth, nil, "", budget, true, table.unpack({ ... }, 1, count - 1))
   else

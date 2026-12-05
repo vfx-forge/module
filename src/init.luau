@@ -399,10 +399,11 @@ function api.restoreAttributes(obj: Instance, shallow: boolean?)
   end
 end
 
-type EnableOptions = { reel: scheduler.Reel?, seed: number? }
+type EnableOptions = { reel: scheduler.Reel?, seed: number?, clock: clock.Clock? }
 
--- the emit that holds an emitter switched on under a reel, whose TimeScale
--- stands still while the reel is not live, until it is switched again
+-- the emit that holds an emitter switched on under a reel or a clock, whose
+-- TimeScale follows that clock (and stands still while a reel is not live),
+-- until it is switched again
 local HELD: { [Instance]: lifetime.emit } = {}
 
 -- an emitter or beam a custom effect classifies is that effect's, switched
@@ -430,9 +431,10 @@ local function setEnabled(obj: Instance, enabled: boolean, options: EnableOption
     end
 
     local reel = if options ~= nil then options.reel else nil
+    local above = if reel ~= nil then reel.clock elseif options ~= nil then options.clock else nil
 
-    if enabled and reel ~= nil and module == Particle then
-      local emit = lifetime.emit(nil, reel.clock, (options :: EnableOptions).seed)
+    if enabled and above ~= nil and module == Particle then
+      local emit = lifetime.emit(nil, above, (options :: EnableOptions).seed)
       local fx = lifetime.effect(emit, 0, nil)
 
       adapters.particle(fx, obj, (obj :: any).TimeScale)
@@ -463,17 +465,23 @@ local function setEnabled(obj: Instance, enabled: boolean, options: EnableOption
 end
 
 -- switched on under a reel, each loop under `obj` ticks only in its frames,
--- each drawing from a seed of its own drawn from `options.seed`
+-- under a clock at that clock's speed (a reel wins over a clock), each drawing
+-- from a seed of its own drawn from `options.seed`
 function api.enable(obj: Instance, options: EnableOptions?)
   local reel = if options ~= nil then options.reel else nil
+  local timeline = if options ~= nil then options.clock else nil
   local seeds = if options ~= nil and options.seed ~= nil then Random.new(options.seed) else nil
 
   local function optionsOf(): EnableOptions?
-    if reel == nil and seeds == nil then
+    if reel == nil and timeline == nil and seeds == nil then
       return nil
     end
 
-    return { reel = reel, seed = if seeds ~= nil then seeds:NextInteger(1, 2 ^ 31 - 1) else nil }
+    return {
+      reel = reel,
+      seed = if seeds ~= nil then seeds:NextInteger(1, 2 ^ 31 - 1) else nil,
+      clock = timeline,
+    }
   end
 
   setEnabled(obj, true, optionsOf())
