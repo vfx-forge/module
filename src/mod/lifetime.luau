@@ -205,6 +205,18 @@ local SEEDS = Random.new()
 -- stepped again would leave what they put up standing where it stopped
 local UNDER_REEL: { [scheduler.Reel]: { [emit]: boolean } } = {}
 
+-- an emit that finished or was cleared is let go by its reel's list, which a
+-- reel kept for long (a host's parked one) would otherwise grow by one each
+-- time something is placed under it again
+const function unlist(emit: any)
+  const reel = emit.clock.reel
+  const emits = if reel ~= nil then UNDER_REEL[reel] else nil
+
+  if emits ~= nil then
+    emits[emit] = nil
+  end
+end
+
 local function trace(err: any)
   if err == HALT or lazy.refused(err) then
     return err
@@ -1240,6 +1252,8 @@ settle = function(emit: emit)
       swapRemove(parent.children, emit)
       parent.pending -= 1
       settle(parent)
+    else
+      unlist(emit)
     end
 
     clock.drop(emit.clock)
@@ -1502,6 +1516,7 @@ function lifetime.clear(emit: emit)
 
   -- nothing runs on a cleared emit again, so nothing below it stays slowed
   clock.drop(emit.clock)
+  unlist(emit)
 
   if not ok then
     logger.warn(`failed to clear an emit with error: {err}`)
