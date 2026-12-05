@@ -24,28 +24,26 @@ guard.rights = nil :: any
 
 -- what the guard reaches the engine through, which a spec stands in
 guard.engine = {
-  -- each property of `class` to the capabilities a write of it needs; nil
-  -- when the engine cannot describe the class
-  writes = function(class: string): { [string]: any }?
-    const ok, found = pcall(function()
-      return game:GetService("ReflectionService"):GetPropertiesOfClass(class)
+  -- each property of `class` to the capabilities a write of it needs, read
+  -- for `rights` so a sandboxed thread that asks first is told what the
+  -- plugin's would be; nil when the engine cannot describe the class
+  writes = function(class: string, rights: any): { [string]: any }?
+    const ok, writes = pcall(function()
+      const found = game:GetService("ReflectionService"):GetPropertiesOfClass(class, { Security = rights })
+      const out = {}
+
+      for _, property in found do
+        const permits = property.Permits
+
+        if permits ~= nil and permits.Write ~= nil then
+          out[property.Name] = permits.Write
+        end
+      end
+
+      return out
     end)
 
-    if not ok then
-      return nil
-    end
-
-    const out = {}
-
-    for _, property in found do
-      const permits = property.Permits
-
-      if permits ~= nil and permits.Write ~= nil then
-        out[property.Name] = permits.Write
-      end
-    end
-
-    return out
+    return if ok then writes else nil
   end,
 
   -- the set a host that names none guards with: Basic, which every script
@@ -56,8 +54,9 @@ guard.engine = {
   end,
 }
 
--- each class's write capabilities, as the engine they were read from told
-const Writes: { [string]: { [string]: any } | false } = {}
+-- each class's write capabilities, as the engine they were read from told.
+-- a class the engine could not describe is asked again at its next write
+const Writes: { [string]: { [string]: any } } = {}
 
 local readFrom = guard.engine
 
@@ -92,15 +91,16 @@ function guard.writable(obj: any, name: string): boolean
   local writes = Writes[class]
 
   if writes == nil then
-    writes = guard.engine.writes(class) or false
+    writes = guard.engine.writes(class, guard.rights)
+
+    if writes == nil then
+      return false
+    end
+
     Writes[class] = writes
   end
 
-  if writes == false then
-    return false
-  end
-
-  const needs = writes[name]
+  const needs = (writes :: { [string]: any })[name]
 
   return needs ~= nil and guard.rights:Contains(needs)
 end

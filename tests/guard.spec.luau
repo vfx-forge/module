@@ -239,6 +239,60 @@ harness.suite(function()
       guard.engine = ENGINE
     end)
 
+    test(
+      "ask the engine again for a class it could not describe, once for one it did, and for the host's set",
+      function()
+        const rights = holding("Basic")
+        const asked = {}
+        local describes = false
+
+        guard.engine = {
+          writes = function(class: string, security: any)
+            table.insert(asked, security)
+
+            return if describes then { Transparency = "Basic" } else nil
+          end,
+        }
+
+        guarded(function()
+          const part = harness.make("Part")
+
+          expect(guard.writable(part, "Transparency")).toBe(false)
+
+          describes = true
+
+          expect(guard.writable(part, "Transparency")).toBe(true)
+          expect(guard.writable(part, "Transparency")).toBe(true)
+          expect(#asked).toBe(2)
+          expect(asked[1]).toBe(rights)
+          expect(asked[2]).toBe(rights)
+        end, rights)
+
+        guard.engine = ENGINE
+      end
+    )
+
+    test("read a class as undescribed, never raise, when reflection answers nothing or raises", function()
+      const host = game :: any
+      const services = host.GetService
+
+      const function silent() end
+
+      const function raises()
+        error("lacking capability")
+      end
+
+      for _, answer in { silent, raises } do
+        host.GetService = function()
+          return { GetPropertiesOfClass = answer }
+        end
+
+        expect(ENGINE.writes("Part", holding("Basic"))).toBe(nil)
+      end
+
+      host.GetService = services
+    end)
+
     test("leave a refused property as it was through a writer, as an animator writes", function()
       permits({ Folder = { Name = "Basic" } })
 
