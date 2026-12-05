@@ -42,6 +42,12 @@ function nested.host(
   host.WorldCFrame = cframe
 
   for _, child in copies do
+    -- a guarded host never copies a script, which no emit plays anyway, and
+    -- a copy that is one would fail the whole bolt
+    if guard.on and child:IsA("LuaSourceContainer") then
+      continue
+    end
+
     const copy = child:Clone()
 
     if copy then
