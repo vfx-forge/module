@@ -92,7 +92,7 @@ handle.Ended:Once(function()
 end)
 ```
 
-A rig left out of `rigs` still places its world effects and keyed parts from where the sequence lays it out; only its followed effects, which need a model, are skipped. `handle:Stop()` ends the sequence as a stopped track does, and `handle:Clear()` also clears everything it is playing at once.
+A rig left out of `rigs` still places its world effects and keyed parts from where the sequence lays it out; only its followed effects, which need a model, are skipped. `handle:Stop()` ends the sequence as a stopped track does, and `handle:Clear()` also clears everything it is playing at once. At its end, or a Stop, what the sequence set going plays out: emitted effects run to their own end, held ones are switched off and fade, and each keyed part stays where its last key put it, switched off, until its particles have faded.
 
 A followed effect is found again in the mapped model by its path of parts and attachments: an attachment the model lacks, such as one the artist added to the rig in Studio, is added to its part for the play where it sat on the rig and taken out after, while a missing part skips the effect with one warning.
 

@@ -895,6 +895,24 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
   end
 
+  -- the play's end: each keyed part's clone switched off where it stands
+  -- and taken away once its particles have faded, as a hold is at its off,
+  -- rather than cut with them still in the air
+  const function fadeParts()
+    for _, entry in parts do
+      const clone = entry.clone
+
+      if clone then
+        entry.clone = nil
+        live[clone] = clone
+        host.disable(clone)
+        task.delay(place.fadeOf(clone), remove, clone)
+      end
+    end
+
+    dropParts()
+  end
+
   const function off(index: number)
     const copy = holds[index]
 
@@ -1095,7 +1113,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
 
     clock.drop(playClock)
-    dropParts()
+    fadeParts()
 
     for _, each in loaded do
       release(each)
