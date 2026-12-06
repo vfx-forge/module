@@ -138,8 +138,9 @@ rebirth.spent = 0
 -- the frames from the one a show is made in to the one it is drawn in. in
 -- the editor every bound render step runs before RenderStepped, where the
 -- scheduler makes a show, so it is emitted on the next frame's reveal step,
--- left a frame to be born and revealed on the one after (measured 2026-12-06)
-rebirth.REVEAL_FRAMES = 3
+-- left a frame to be born, run to its cell hidden on the one after and
+-- revealed on the next (measured 2026-12-06)
+rebirth.REVEAL_FRAMES = 4
 
 -- the part every copy that is not locked to its carrier is placed under
 local holder: BasePart? = nil
@@ -199,7 +200,7 @@ end
 -- its step, answering whether it has more to take, and `unseen` is whether
 -- what it should show is not on screen yet
 type State = {
-  stage: (deltaTime: number) -> boolean,
+  stage: (deltaTime: number, frame: number?) -> boolean,
   unseen: () -> boolean,
 }
 
@@ -218,8 +219,20 @@ const LINGER: { { key: string, copies: { Copy }, frames: number } } = {}
 -- the most frames a let go emitter's copies linger
 const MAX_LINGER = 6
 
--- whether the reveal step is bound
+-- how much longer one of the two frames around a thaw may run than the
+-- other before the thaw is not trusted. the engine runs a particle over a
+-- step of its own, not the frame's: a frame before the thaw or the thaw's
+-- own frame running long left a copy aimed at cell 15 at cell 0 to 2, where
+-- frames within this of each other always landed (measured 2026-12-06)
+const IRREGULAR = 1.25
+
+-- the times in a row a show whose thaw was not trusted is emitted again or
+-- given up for a newer one, past which it is revealed as it landed
+const MAX_RETRIES = 3
+
+-- whether the reveal step is bound, and the clock it last ran at
 local bound = false
+local served: number? = nil
 
 const function flush()
   for _, entry in LINGER do
@@ -262,17 +275,22 @@ const function unbind()
   end
 
   bound = false
+  served = nil
   RunService:UnbindFromRenderStep(REVEAL_NAME)
 end
 
--- each show is emitted on a render step, left a step to be born, and
--- revealed on the next in place of what the emitter, or one of its name let
--- go, showed before
+-- each show is emitted on a render step, left a step to be born, run to its
+-- cell hidden on the next and revealed on the one after, in place of what the
+-- emitter, or one of its name let go, showed before. `frame` is the real
+-- seconds since the step before
 const function serve(deltaTime: number)
-  const served = os.clock()
+  const started = os.clock()
+  const frame = if served ~= nil then started - served else nil
+
+  served = started
 
   for state in QUEUE do
-    const ok, busy = pcall(state.stage, deltaTime)
+    const ok, busy = pcall(state.stage, deltaTime, frame)
 
     if not ok or not busy then
       QUEUE[state] = nil
@@ -303,7 +321,7 @@ const function serve(deltaTime: number)
     unbind()
   end
 
-  rebirth.spent += os.clock() - served
+  rebirth.spent += os.clock() - started
 end
 
 const function bind()
@@ -444,19 +462,22 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   const copies: { Copy } = {}
   const ticked: { number } = {}
 
-  -- every copy is in one of these: on screen, born hidden and waiting for
-  -- its reveal, emitted and waiting to be born, placed and waiting to be
-  -- emitted, or cleared and free for the next show. a drag places a show
-  -- every frame, so one emitted is never given up for a newer one, which
-  -- would starve the reveal
+  -- every copy is in one of these: on screen, run to its cell hidden and
+  -- waiting for its reveal, born and waiting to be run, emitted and waiting
+  -- to be born, placed and waiting to be emitted, or cleared and free for
+  -- the next show. a drag places a show every frame, so one emitted is never
+  -- given up for a newer one, which would starve the reveal
   local shown: { Copy } = {}
+  local thawed: { Copy }? = nil
   local born: { Copy }? = nil
   local emitted: { Copy }? = nil
   local placed: { Copy }? = nil
   const spare: { Copy } = {}
 
-  -- whether flipbook copies revealed last step still run to their cell
-  local thawing = false
+  -- the real seconds of the frame before the thaw, and the thaws in a row
+  -- not trusted
+  local before: number? = nil
+  local retries = 0
 
   local carry = 0
   local count = 0
@@ -670,45 +691,81 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     table.clear(set)
   end
 
-  -- one render step of a show: a flipbook copy revealed the step before is
-  -- held at its cell, copies born by now take their place on screen, a
-  -- flipbook copy run AGE on to its cell, copies emitted last step are born,
-  -- and copies placed since are emitted. a copy is emitted still and left a
-  -- whole step before it is run: one emitted now and then is born only in
-  -- the next step's run, part way through it, and short of its cell
-  const function stage(deltaTime: number): boolean
-    if thawing then
-      thawing = false
+  -- whether a thaw ran over frames the engine stepped as the reveal step
+  -- reckoned: the frame before it and its own about as long
+  const function trusted(during: number?): boolean
+    if before == nil or during == nil or before <= 0 or during <= 0 then
+      return true
+    end
 
-      for _, copy in shown do
+    return math.max(before, during) / math.min(before, during) <= IRREGULAR
+  end
+
+  -- one render step of a show: copies run to their cell last step are held
+  -- there and, if their thaw is trusted, take their place on screen; copies
+  -- born by now are run AGE on, still hidden; copies emitted last step are
+  -- born; and copies placed since are emitted. a copy is emitted still and
+  -- left a whole step before it is run: one emitted now and then is born
+  -- only in the next step's run, part way through it, and short of its cell
+  const function stage(deltaTime: number, frame: number?): boolean
+    local again: { Copy }? = nil
+    local ready: { Copy }? = nil
+    const checked = thawed
+
+    if checked ~= nil then
+      local flips = false
+
+      for _, copy in checked do
         if copy.flip then
           copy.emitter.TimeScale = 0
+          flips = true
+        end
+      end
+
+      thawed = nil
+
+      if not flips or trusted(frame) or retries >= MAX_RETRIES then
+        retries = 0
+        ready = checked
+      else
+        retries += 1
+
+        -- a newer show is on its way, else this one is emitted again
+        if placed ~= nil or emitted ~= nil or born ~= nil then
+          spend(checked)
+        else
+          again = checked
         end
       end
     end
 
-    const ready = born
-
     if ready ~= nil then
       spend(shown)
 
-      const thaw = if deltaTime > 0 then math.min(particle_cell_common.AGE / deltaTime, 1) else 1
-
       for _, copy in ready do
-        if copy.flip then
-          copy.emitter.TimeScale = thaw
-          thawing = true
-        end
-
         copy.emitter.Transparency = copy.clear or HIDDEN
       end
 
       shown = ready
-      born = nil
 
       if key ~= nil and #LINGER > 0 then
         replaced(key)
       end
+    end
+
+    const run = born
+
+    if run ~= nil then
+      const thaw = if deltaTime > 0 then math.min(particle_cell_common.AGE / deltaTime, 1) else 1
+
+      for _, copy in run do
+        if copy.flip then
+          copy.emitter.TimeScale = thaw
+        end
+      end
+
+      before = frame
+      thawed = run
     end
 
     born = emitted
@@ -723,20 +780,27 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
       emitted = next
       placed = nil
+    elseif again ~= nil then
+      for _, copy in again do
+        copy.emitter:Clear()
+        copy.emitter:Emit(1)
+      end
+
+      emitted = again
     end
 
     if ready ~= nil and ages.ready() and ages.revealed ~= nil then
       ages.revealed()
     end
 
-    return thawing or born ~= nil or emitted ~= nil
+    return thawed ~= nil or born ~= nil or emitted ~= nil
   end
 
   const state: State = {
     stage = stage,
 
     unseen = function()
-      return ages.due or placed ~= nil or emitted ~= nil or born ~= nil
+      return ages.due or placed ~= nil or emitted ~= nil or born ~= nil or thawed ~= nil
     end,
   }
 
@@ -930,7 +994,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     end,
 
     ready = function()
-      return placed == nil and emitted == nil and born == nil
+      return placed == nil and emitted == nil and born == nil and thawed == nil
     end,
 
     revealed = nil,
@@ -940,13 +1004,15 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     -- on: live, it is cleared and the engine's own particles take over
     run = function(timeScale: number)
       if timeScale > 0 then
-        for _, set in { placed, emitted, born } do
+        for _, set in { placed, emitted, born, thawed } do
           spend(set)
         end
 
         placed = nil
         emitted = nil
         born = nil
+        thawed = nil
+        retries = 0
 
         local kept = 0
 
@@ -964,8 +1030,6 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
         for i = #shown, kept + 1, -1 do
           shown[i] = nil
         end
-
-        thawing = false
       end
 
       for _, copy in shown do
@@ -1012,7 +1076,8 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       placed = nil
       emitted = nil
       born = nil
-      thawing = false
+      thawed = nil
+      retries = 0
     end,
   }
 
