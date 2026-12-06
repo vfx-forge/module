@@ -838,6 +838,13 @@ end
 
 local finish: (inst: Instance, record: Taken) -> ()
 
+-- the reel a holder's effect runs under, nil off one
+const function reelOf(holder: any): scheduler.Reel?
+  const timeline = if holder.emit ~= nil then holder.clock else nil
+
+  return if timeline ~= nil then timeline.reel else nil
+end
+
 local function begin(holder: any, inst: Instance, stack: Store)
   stack.used += 1
 
@@ -856,6 +863,13 @@ local function begin(holder: any, inst: Instance, stack: Store)
   holdIn(holder, function()
     finish(inst, record)
   end)
+
+  -- a piece for an effect under a hidden reel is kept from sight with it
+  const reel = reelOf(holder)
+
+  if reel ~= nil and reel.hidden then
+    reel.hide(inst)
+  end
 
   return inst
 end
@@ -892,6 +906,14 @@ finish = function(inst: Instance, record: Taken)
 
   record.released = true
   taken[inst] = nil
+
+  -- shown again as it was, so a hidden reel's piece is never taken again
+  -- hidden: the take puts back only what a property saves
+  const reel = reelOf(record.holder)
+
+  if reel ~= nil then
+    reel.unhide(inst)
+  end
 
   local stack = record.store
   stack.used -= 1

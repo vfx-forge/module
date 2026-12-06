@@ -284,6 +284,11 @@ function adapters.particle(
           return false
         end
 
+        -- the reel's host has yet to run it to the frame it shows
+        if reel.holding then
+          return true
+        end
+
         showNow()
 
         return false
@@ -310,6 +315,10 @@ function adapters.particle(
     end)
 
     ask()
+
+    -- drawn only as the reel is, in the frame its host shows it
+    ages.hide(reel.hidden)
+    lifetime.hold(scope, reel.hiddenChanged:Connect(ages.hide))
 
     lifetime.hold(scope, function()
       entry.gone = true

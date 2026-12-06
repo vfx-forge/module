@@ -390,6 +390,13 @@ function lifetime.hold<T>(fx: effect, value: T): T
     file(fx, "cleanups", value)
   elseif kind == "Instance" then
     file(fx, "clones", value)
+
+    -- what an effect under a hidden reel makes is kept from sight with it
+    const reel = if fx.clock ~= nil then fx.clock.reel else nil
+
+    if reel ~= nil and reel.hidden then
+      reel.hide(value :: any)
+    end
   elseif kind == "table" and (value :: any).Disconnect ~= nil then
     scheduler.adopt(value :: any, fx)
     file(fx, "threads", value)

@@ -89,18 +89,52 @@ export type Reel = {
   frame: (deltaTime: number) -> (),
   setLive: (live: boolean) -> (),
 
-  -- does nothing: nothing is veiled any more, and it goes once the plugin
-  -- stops calling it
-  setVeiled: (veiled: boolean) -> (),
-
-  -- whether nothing under it is waiting to be seen
-  settled: () -> boolean,
-
   -- whether all of it is on screen
   shown: () -> boolean,
 
+  -- whether what its effects draw is kept from sight: every piece they make
+  -- while it is (hide), and every particle copy it puts in the air, drawn
+  -- all at once when it is shown again. a host running it up to a frame
+  -- across several real frames shows none of the way
+  hidden: boolean,
+  hiddenChanged: GoodSignal.Signal<boolean>,
+  setHidden: (hidden: boolean) -> (),
+
+  -- whether its particles wait to be put in the air at its time, as they
+  -- do while the frames it stands at are not the one its host runs it to
+  holding: boolean,
+  setHolding: (holding: boolean) -> (),
+
+  -- a piece an effect under it made, with everything in it, kept from sight
+  -- while it is hidden, and shown again as it was by `unhide` once the
+  -- effect gives it back
+  hide: (inst: Instance) -> (),
+  unhide: (inst: Instance) -> (),
+
   destroy: () -> (),
 }
+
+-- what a hidden reel hides a piece by: what draws it, never what an effect
+-- writes, so an effect posing it meanwhile never shows it
+const HIDES = { "BasePart", "Decal", "Beam", "Trail" }
+
+const function hides(inst: Instance): boolean
+  for _, class in HIDES do
+    if inst:IsA(class) then
+      return true
+    end
+  end
+
+  return false
+end
+
+const function treeOf(inst: Instance): { Instance }
+  const list = inst:GetDescendants()
+
+  table.insert(list, inst)
+
+  return list
+end
 
 local function disconnect(self: Handle)
   self.Connected = false
@@ -569,6 +603,25 @@ function scheduler.reel(): Reel
   local within = slotsOf()
   local reel: Reel
 
+  -- each piece kept from sight, by what its LocalTransparencyModifier was
+  const kept: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+  const function bring(inst: Instance)
+    const was = kept[inst]
+
+    kept[inst] = nil
+
+    pcall(function()
+      (inst :: any).LocalTransparencyModifier = was
+    end)
+  end
+
+  const function bringAll()
+    for inst in table.clone(kept) do
+      bring(inst)
+    end
+  end
+
   reel = {
     clock = nil :: any,
     now = 0,
@@ -576,6 +629,9 @@ function scheduler.reel(): Reel
     liveChanged = GoodSignal.new(),
     waiting = {},
     destroying = GoodSignal.new(),
+    hidden = false,
+    hiddenChanged = GoodSignal.new(),
+    holding = false,
 
     frame = function(deltaTime: number)
       if passing then
@@ -611,20 +667,59 @@ function scheduler.reel(): Reel
       reel.liveChanged:Fire(live)
     end,
 
-    setVeiled = function(_veiled: boolean) end,
-
-    settled = function()
+    shown = function()
       return next(reel.waiting) == nil
     end,
 
-    shown = function()
-      for _, why in reel.waiting do
-        if why == "show" then
-          return false
-        end
+    setHidden = function(hidden: boolean)
+      if reel.hidden == hidden then
+        return
       end
 
-      return true
+      reel.hidden = hidden
+
+      if not hidden then
+        bringAll()
+      end
+
+      reel.hiddenChanged:Fire(hidden)
+    end,
+
+    setHolding = function(holding: boolean)
+      reel.holding = holding
+    end,
+
+    hide = function(inst: Instance)
+      if not reel.hidden then
+        return
+      end
+
+      for _, each in treeOf(inst) do
+        if kept[each] ~= nil or not hides(each) then
+          continue
+        end
+
+        const piece: any = each
+
+        pcall(function()
+          const was = piece.LocalTransparencyModifier
+
+          piece.LocalTransparencyModifier = 1
+          kept[each] = was
+        end)
+      end
+    end,
+
+    unhide = function(inst: Instance)
+      if next(kept) == nil then
+        return
+      end
+
+      for _, each in treeOf(inst) do
+        if kept[each] ~= nil then
+          bring(each)
+        end
+      end
     end,
 
     destroy = function()
@@ -644,8 +739,10 @@ function scheduler.reel(): Reel
         end
       end
 
+      bringAll()
       table.clear(reel.waiting)
       reel.liveChanged:DisconnectAll()
+      reel.hiddenChanged:DisconnectAll()
       reel.destroying:DisconnectAll()
     end,
   }

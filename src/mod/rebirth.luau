@@ -54,6 +54,11 @@ export type Ages = {
   -- whether the last show is on screen
   ready: () -> boolean,
 
+  -- every copy kept from sight while `hidden`, its show revealed as ever
+  -- but drawn only once it is not, so a host can show it in the frame it
+  -- lets go of what stood before
+  hide: (hidden: boolean) -> (),
+
   -- called once a show is revealed
   revealed: (() -> ())?,
 
@@ -220,6 +225,7 @@ end
 -- a copy let go: cleared and kept for the next emitter to take, or destroyed
 -- past the spares kept or once its holder went
 const function free(copy: Copy)
+  copy.emitter.LocalTransparencyModifier = 0
   copy.clear = nil
   copy.flip = false
   copy.birth = nil
@@ -602,6 +608,9 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   local placed: { Copy }? = nil
   const spare: { Copy } = {}
 
+  -- whether every copy is kept from sight by its host (hide)
+  local hiding = false
+
   -- the real seconds of the frame before the thaw, and the thaws in a row
   -- not trusted
   local before: number? = nil
@@ -759,6 +768,8 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     const own = table.remove(spare)
 
     if own ~= nil then
+      own.emitter.LocalTransparencyModifier = if hiding then 1 else 0
+
       return own
     end
 
@@ -796,6 +807,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     emitter.TimeScale = 0
     emitter.FlipbookMode = Enum.ParticleFlipbookMode.Loop
     emitter.FlipbookStartRandom = false
+    emitter.LocalTransparencyModifier = if hiding then 1 else 0
 
     for name, value in look do
       (emitter :: any)[name] = value
@@ -1506,6 +1518,14 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
     revealed = nil,
     due = false,
+
+    hide = function(hidden: boolean)
+      hiding = hidden
+
+      for _, copy in copies do
+        copy.emitter.LocalTransparencyModifier = if hidden then 1 else 0
+      end
+    end,
 
     -- a flipbook copy carries a framerate made to steer it, so it never runs
     -- on: live, its particle is handed over, drawn again at its cell every
