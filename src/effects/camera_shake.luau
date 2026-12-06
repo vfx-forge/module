@@ -12,7 +12,7 @@ end, function(module: any)
 end)
 
 camera_shake.id = "camera_shake"
-camera_shake.display = { name = "Camera Shake", icon = "camera_shake", order = 30 }
+camera_shake.display = { name = "Shake", icon = "camera_shake", order = 30 }
 camera_shake.classifier = "RayValue.CameraShake"
 
 const function sustained(_, attrs: any)
