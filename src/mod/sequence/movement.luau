@@ -113,12 +113,13 @@ const function move(entry: Rig | Part, name: string, target: Instance, at: CFram
 end
 
 -- each rig and each part out, not yet past its last key, moved toward where
--- the keys want it at `frame`
+-- the keys want it at `frame`. a rig with no keys is never moved, so a
+-- character keeps its own place and facing
 function movement.apply(rigs: { [string]: Rig }, parts: { Part }, frame: number)
   for name, rig in rigs do
     const model = rig.model
 
-    if rig.write == nil or model == nil or rig.done then
+    if rig.write == nil or model == nil or rig.done or #rig.keys == 0 then
       continue
     end
 

@@ -174,21 +174,12 @@ harness.suite(function()
       const character, put = pivoted()
       const spot = CFrame.new(20, 0, 5)
       const rig = rigOf(character, dash(), spot)
-      const still = rigOf(character, {}, spot)
 
       movement.set(rig, movement.AUTO, character)
       movement.apply({ notk = rig }, {}, 0)
 
       expect(#put).toBe(1)
       expect(near(put[1], spot)).toBe(true)
-
-      -- with no keys at all it is still put on its spot, once
-      movement.set(still, movement.AUTO, character)
-      movement.apply({ notk = still }, {}, 0)
-      movement.apply({ notk = still }, {}, 1)
-
-      expect(#put).toBe(2)
-      expect(near(put[2], spot)).toBe(true)
 
       -- a model with an anchored root is this client's to move, any other
       -- model is left to its owner
@@ -305,18 +296,60 @@ harness.suite(function()
       handle:Clear()
     end)
 
-    test("a rig with no keys is put on its spot once", function()
+    test("a rig with no keys is never moved, nor handed to a Mover", function()
       const spot = CFrame.new(3, 1, 4)
+      const character, put = pivoted()
       const mover, calls = recorder()
-      const rig = rigOf(harness.make("Model"), {}, spot)
+      const still = rigOf(character, {}, spot)
+      const handed = rigOf(harness.make("Model"), {}, spot)
 
-      movement.set(rig, mover, nil)
-      movement.apply({ notk = rig }, {}, 0)
-      movement.apply({ notk = rig }, {}, 1)
+      movement.set(still, movement.AUTO, character)
+      movement.set(handed, mover, nil)
 
-      expect(#calls).toBe(1)
-      expect(calls[1].target).toBe(spot)
-      expect(calls[1].last).toBe(true)
+      for _, frame in { 0, 1, 90 } do
+        movement.apply({ notk = still, R6 = handed }, {}, frame)
+      end
+
+      expect(#put).toBe(0)
+      expect(#calls).toBe(0)
+    end)
+
+    test("from a demo's origin a keyed rig starts where it stands and a keyless one never moves", function()
+      const root = row(nil, "Folder", "Root", {})
+      const sequence = row(root, "Folder", "Duel", { version = 1, fps = 60, length = 90, runtime = "3.3.0" })
+      const rest = CFrame.new(0, 3, 0)
+      const notk = row(sequence, "Folder", "notk", { kind = "rig", order = 1, rest = rest })
+
+      row(sequence, "Folder", "R6", { kind = "rig", order = 2, rest = CFrame.new(5, 0, 0) })
+      key(notk, 30, CFrame.new(2, 0, -1) * CFrame.Angles(0, 0.5, 0))
+      key(notk, 60, CFrame.new(8, 0, -1))
+
+      const played = player.new(root, HOST)
+      const standing = CFrame.new(40, 2, -7) * CFrame.Angles(0, 1.2, 0)
+      const first = played:MovementKeys("notk")[1].offset
+      const mover, calls = recorder()
+      const still, stillCalls = recorder()
+      const handle = played:Play({
+        origin = standing * first:Inverse() * rest:Inverse(),
+        rigs = {
+          notk = { model = harness.make("Model"), movement = mover },
+          R6 = { model = harness.make("Model"), movement = still },
+        },
+      })
+
+      scheduler.start()
+
+      for _ = 1, 3 do
+        harness.render(1 / 60)
+      end
+
+      scheduler.stop()
+
+      expect(#calls).toBe(3)
+      expect(near(calls[1].target, standing)).toBe(true)
+      expect(calls[1].target.LookVector:Dot(standing.LookVector) > 1 - 1e-6).toBe(true)
+      expect(#stillCalls).toBe(0)
+      handle:Clear()
     end)
 
     test("a part on none stays at its first key", function()
