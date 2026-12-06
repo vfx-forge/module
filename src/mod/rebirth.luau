@@ -60,19 +60,55 @@ export type Ages = {
   -- the copies of those let go stay up
   due: boolean,
 
-  -- the TimeScale what was shown runs at
+  -- the TimeScale what was shown runs at. above 0 a flipbook's particles are
+  -- handed over, each drawn again at its cell every frame until it dies; at
+  -- 0 each stands where its copy on screen does
   run: (timeScale: number) -> (),
 
   release: () -> (),
 }
 
--- `clear` is the Transparency a hidden copy is revealed with, and `flip`
--- whether it is steered to a flipbook cell
+-- `clear` is the Transparency a hidden copy is revealed with, `flip`
+-- whether it is steered to a flipbook cell, and `birth` the particle it draws
 type Copy = {
   point: Attachment,
   emitter: ParticleEmitter,
   clear: NumberSequence?,
   flip: boolean,
+  birth: Birth?,
+}
+
+-- a flipbook particle in the air as play started, which no copy can run on
+-- with its cell: the copy drawing it on screen, the ones on their way to
+-- take its place, and whether the last frame's budget passed it by
+type Handover = {
+  birth: Birth,
+  shown: Copy?,
+  emitted: Copy?,
+  born: Copy?,
+  thawed: Copy?,
+  skipped: boolean,
+}
+
+-- what every copy of one show, or of one frame of a handover, reads off the
+-- emitter: where it hangs, what moves it, its sequences and its flipbook
+type Scene = {
+  mount: Instance,
+  carrier: CFrame,
+  drag: number,
+  pull: vector,
+  wind: vector,
+  sizes: { aging_common.Point },
+  clears: { aging_common.Point },
+  squashes: { aging_common.Point },
+  tints: { aging_common.Point },
+  flatSize: NumberSequence?,
+  flatClear: NumberSequence?,
+  flatSquash: NumberSequence?,
+  flatTint: ColorSequence?,
+  cells: number,
+  mode: EnumItem,
+  blend: boolean,
 }
 
 type Terms = {
@@ -185,6 +221,7 @@ end
 const function free(copy: Copy)
   copy.clear = nil
   copy.flip = false
+  copy.birth = nil
 
   if #FREE < MAX_FREE and copy.point.Parent ~= nil then
     copy.emitter:Clear()
@@ -199,12 +236,14 @@ end
 
 -- every emitter alive, by what it answers the reveal step: `stage` takes
 -- its step, answering whether it has more to take, `unseen` is whether what
--- it should show is not on screen yet, and `drop` gives up every show on its
--- way
+-- it should show is not on screen yet, `drop` gives up every show on its
+-- way, and `hand` emits the next copy of each particle it hands over until
+-- os.clock passes `deadline`, answering whether it reached them all
 type State = {
   stage: (deltaTime: number, frame: number?) -> boolean,
   unseen: () -> boolean,
   drop: () -> (),
+  hand: (deadline: number) -> boolean,
 }
 
 const STATES: { [State]: true } = {}
@@ -239,6 +278,20 @@ rebirth.REVEAL_FRAMES_MOST = rebirth.REVEAL_FRAMES + 3 * MAX_RETRIES
 -- after the release is drawn REVEAL_FRAMES_MOST later at most, and one frame
 -- spares it
 const MAX_LINGER = rebirth.REVEAL_FRAMES_MOST + 2
+
+-- the seconds a frame's handover may take to emit its copies. past them, the
+-- particles not reached keep the copy they show for that frame, and lead on
+-- the next
+const HANDOVER_BUDGET = 0.002
+
+-- the frames from the one a handover's copy is emitted in to the one it is
+-- drawn in: born on the next, run to its cell hidden on the one after and
+-- revealed on the third
+const HANDOVER_LEAD = 3
+
+-- the emitters handing particles over, the first served first: one the
+-- budget cut short leads the next frame
+const HANDING: { State } = {}
 
 -- whether the reveal step is bound, and the clock it last ran at
 local bound = false
@@ -336,6 +389,33 @@ const function serve(deltaTime: number)
   end
 
   rebirth.spent += os.clock() - started
+
+  -- a handover is play's, not a show's, so it spends a budget of its own
+  if #HANDING == 0 then
+    return
+  end
+
+  const deadline = os.clock() + HANDOVER_BUDGET
+
+  for i, state in HANDING do
+    const ok, whole = pcall(state.hand, deadline)
+
+    if not ok then
+      pcall(state.drop)
+
+      break
+    end
+
+    if whole then
+      continue
+    end
+
+    for _ = 1, i - 1 do
+      table.insert(HANDING, table.remove(HANDING, 1))
+    end
+
+    break
+  end
 end
 
 const function bind()
@@ -352,9 +432,24 @@ const function queue(state: State)
   bind()
 end
 
+const function enlist(state: State)
+  if not table.find(HANDING, state) then
+    table.insert(HANDING, state)
+  end
+end
+
+const function delist(state: State)
+  const index = table.find(HANDING, state)
+
+  if index ~= nil then
+    table.remove(HANDING, index)
+  end
+end
+
 const function letGo(state: State)
   STATES[state] = nil
   QUEUE[state] = nil
+  delist(state)
 
   if next(STATES) ~= nil then
     return
@@ -494,6 +589,25 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   local before: number? = nil
   local retries = 0
 
+  -- the flipbook particles play took over from a show, youngest first, each
+  -- drawn on by a fresh copy every frame until it dies; the engine seconds
+  -- they have run as this frame draws them, the TimeScale they run at, the
+  -- render step's last delta, and where they stood once play paused, which
+  -- play runs on from unless a show came since
+  const handovers: { Handover } = {}
+  local played = 0
+  local pace = 0
+  local stride = 0
+  local paused: number? = nil
+
+  -- whether every particle alive was drawn by Forge for a show, rather than
+  -- some born in play and drawn by the engine
+  local owned = false
+
+  -- the same as `before` and `retries`, for the handover's thaws
+  local handBefore: number? = nil
+  local handRetries = 0
+
   local carry = 0
   local count = 0
   local held = true
@@ -504,6 +618,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   const look: { [string]: any } = {}
 
   local ages: Ages
+  local state: State
 
   -- what a birth reads off the emitter, once for every particle it draws now
   const function termsOf(): Terms?
@@ -693,21 +808,73 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     end
   end
 
+  -- a copy cleared and free for the next show
+  const function spendOne(copy: Copy)
+    copy.emitter:Clear()
+    copy.emitter.TimeScale = 0
+    copy.clear = nil
+    copy.flip = false
+    copy.birth = nil
+    table.insert(spare, copy)
+  end
+
   -- a set's copies cleared and free for the next show
   const function spend(set: { Copy })
     for _, copy in set do
-      copy.emitter:Clear()
-      copy.emitter.TimeScale = 0
-      copy.clear = nil
-      copy.flip = false
-      table.insert(spare, copy)
+      spendOne(copy)
     end
 
     table.clear(set)
   end
 
+  -- the copies on their way to draw a handed over particle given up
+  const function spendHandover(entry: Handover)
+    if entry.emitted ~= nil then
+      spendOne(entry.emitted)
+    end
+
+    if entry.born ~= nil then
+      spendOne(entry.born)
+    end
+
+    if entry.thawed ~= nil then
+      spendOne(entry.thawed)
+    end
+
+    entry.emitted = nil
+    entry.born = nil
+    entry.thawed = nil
+  end
+
+  -- the handover ended where it stands: each particle held still at the
+  -- copy it shows, which the next show replaces, and played on from there
+  -- if play goes on first
+  const function stopHandover()
+    if #handovers == 0 then
+      return
+    end
+
+    paused = played
+
+    for _, entry in handovers do
+      spendHandover(entry)
+
+      const copy = entry.shown
+
+      if copy ~= nil then
+        copy.emitter.TimeScale = 0
+        table.insert(shown, copy)
+      end
+    end
+
+    table.clear(handovers)
+    delist(state)
+  end
+
   -- every show on its way given up
   const function drop()
+    stopHandover()
+
     for _, set in { placed, emitted, born, thawed } do
       spend(set)
     end
@@ -721,12 +888,106 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
   -- whether a thaw ran over frames the engine stepped as the reveal step
   -- reckoned: the frame before it and its own about as long
-  const function trusted(during: number?): boolean
-    if before == nil or during == nil or before <= 0 or during <= 0 then
+  const function trusted(prior: number?, during: number?): boolean
+    if prior == nil or during == nil or prior <= 0 or during <= 0 then
       return true
     end
 
-    return math.max(before, during) / math.min(before, during) <= IRREGULAR
+    return math.max(prior, during) / math.min(prior, during) <= IRREGULAR
+  end
+
+  -- one render step of a handover, as a show's: each copy run to its cell
+  -- last step is held there and, if the thaw is trusted, takes its
+  -- particle's place on screen, else the particle keeps the copy it shows
+  -- for a frame more; a particle whose life is over goes; copies born by now
+  -- are run AGE on hidden; and copies emitted last step are born
+  const function handStep(deltaTime: number, frame: number?)
+    local thawing = false
+
+    for _, entry in handovers do
+      const copy = entry.thawed
+
+      if copy ~= nil then
+        copy.emitter.TimeScale = 0
+        thawing = true
+      end
+    end
+
+    if thawing then
+      const good = trusted(handBefore, frame) or handRetries >= MAX_RETRIES
+
+      handRetries = if good then 0 else handRetries + 1
+
+      for _, entry in handovers do
+        const copy = entry.thawed
+
+        if copy == nil then
+          continue
+        end
+
+        entry.thawed = nil
+
+        if not good then
+          spendOne(copy)
+
+          continue
+        end
+
+        if entry.shown ~= nil then
+          spendOne(entry.shown)
+        end
+
+        copy.emitter.Transparency = copy.clear or HIDDEN
+        entry.shown = copy
+      end
+    end
+
+    played += deltaTime * pace
+    stride = deltaTime
+
+    local kept = 0
+
+    for i = 1, #handovers do
+      const entry = handovers[i]
+
+      if played - entry.birth.born < entry.birth.life then
+        kept += 1
+        handovers[kept] = entry
+      else
+        spendHandover(entry)
+
+        if entry.shown ~= nil then
+          spendOne(entry.shown)
+        end
+      end
+    end
+
+    for i = #handovers, kept + 1, -1 do
+      handovers[i] = nil
+    end
+
+    if kept == 0 then
+      paused = nil
+      delist(state)
+
+      return
+    end
+
+    const thaw = if deltaTime > 0 then math.min(particle_cell_common.AGE / deltaTime, 1) else 1
+
+    for _, entry in handovers do
+      const copy = entry.born
+
+      if copy ~= nil then
+        copy.emitter.TimeScale = thaw
+        entry.thawed = copy
+      end
+
+      entry.born = entry.emitted
+      entry.emitted = nil
+    end
+
+    handBefore = frame
   end
 
   -- one render step of a show: copies run to their cell last step are held
@@ -752,7 +1013,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
       thawed = nil
 
-      if not flips or trusted(frame) or retries >= MAX_RETRIES then
+      if not flips or trusted(before, frame) or retries >= MAX_RETRIES then
         retries = 0
         ready = checked
       else
@@ -821,37 +1082,20 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       ages.revealed()
     end
 
-    return thawed ~= nil or born ~= nil or emitted ~= nil
+    if #handovers > 0 then
+      handStep(deltaTime, frame)
+    end
+
+    return thawed ~= nil or born ~= nil or emitted ~= nil or #handovers > 0
   end
 
-  const state: State = {
-    stage = stage,
-
-    unseen = function()
-      return ages.due or placed ~= nil or emitted ~= nil or born ~= nil or thawed ~= nil
-    end,
-
-    drop = drop,
-  }
-
-  -- the copies of every particle alive now, hidden, into `set`
-  const function fill(set: { Copy })
-    const now = ages.elapsed
-
-    ages.shown = now
-
-    if key == nil and obj.Parent ~= nil then
-      key = obj:GetFullName()
-    end
-
-    if #births == 0 then
-      return
-    end
-
+  -- what the emitter's copies read off it as it stands, nil where they
+  -- cannot be placed
+  const function sceneOf(): Scene?
     const parent = obj.Parent
 
     if parent == nil then
-      return
+      return nil
     end
 
     const locked = obj.LockedToPart
@@ -868,11 +1112,10 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       elseif parent:IsA("BasePart") then
         mount = parent
       else
-        return
+        return nil
       end
     end
 
-    const drag = obj.Drag
     local acceleration = obj.Acceleration
     local breeze = if obj.WindAffectsDrag then workspace.GlobalWind else Vector3.zero
 
@@ -885,22 +1128,96 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       breeze = frame:VectorToObjectSpace(breeze)
     end
 
-    const pull = toVector(acceleration)
-    const wind = toVector(breeze)
-
     const sizes = pointsOf(obj.Size)
     const clears = pointsOf(obj.Transparency)
     const squashes = pointsOf(obj.Squash)
     const tints = colorPointsOf(obj.Color)
 
-    const flatSize = if flat(sizes) then obj.Size else nil
-    const flatClear = if flat(clears) then obj.Transparency else nil
-    const flatSquash = if flat(squashes) then obj.Squash else nil
-    const flatTint = if flat(tints) then obj.Color else nil
+    return {
+      mount = mount,
+      carrier = carrier,
+      drag = obj.Drag,
+      pull = toVector(acceleration),
+      wind = toVector(breeze),
+      sizes = sizes,
+      clears = clears,
+      squashes = squashes,
+      tints = tints,
+      flatSize = if flat(sizes) then obj.Size else nil,
+      flatClear = if flat(clears) then obj.Transparency else nil,
+      flatSquash = if flat(squashes) then obj.Squash else nil,
+      flatTint = if flat(tints) then obj.Color else nil,
+      cells = particle_cell_common.count(obj.FlipbookLayout, obj.FlipbookSizeX, obj.FlipbookSizeY),
+      mode = obj.FlipbookMode,
+      blend = obj.FlipbookBlendFrames,
+    }
+  end
 
-    const cells = particle_cell_common.count(obj.FlipbookLayout, obj.FlipbookSizeX, obj.FlipbookSizeY)
-    const mode = obj.FlipbookMode
-    const blend = obj.FlipbookBlendFrames
+  -- a copy put where `birth` is `age` seconds in, as it looks then, hidden
+  -- and held still, a flipbook's steered to its cell then
+  const function pose(scene: Scene, copy: Copy, birth: Birth, age: number)
+    const emitter = copy.emitter
+    const position, velocity =
+      aging_common.motion(birth.position, birth.velocity, scene.pull, scene.wind, scene.drag, age)
+    const speed = vector.magnitude(velocity)
+    const share = age / birth.life
+
+    copy.birth = birth
+
+    if copy.point.Parent ~= scene.mount then
+      copy.point.Parent = scene.mount
+    end
+
+    copy.point.CFrame = scene.carrier * launchFrame(position, directionOf(velocity, speed, birth.velocity))
+
+    emitter.Lifetime = NumberRange.new(math.max(birth.life - age, MIN_LIFE))
+    emitter.Speed = NumberRange.new(speed)
+    emitter.Rotation = NumberRange.new(birth.rotation + birth.spin * age)
+    emitter.RotSpeed = NumberRange.new(birth.spin)
+
+    emitter.Size = scene.flatSize
+      or numbers(aging_common.shift(scene.sizes, share, birth.size, blendNumber, distanceNumber), 0, math.huge)
+    copy.clear = scene.flatClear
+      or numbers(aging_common.shift(scene.clears, share, birth.transparency, blendNumber, distanceNumber), 0, 1)
+    emitter.Transparency = HIDDEN
+    emitter.Squash = scene.flatSquash
+      or numbers(
+        aging_common.shift(scene.squashes, share, birth.squash, blendNumber, distanceNumber),
+        -math.huge,
+        math.huge
+      )
+    emitter.Color = scene.flatTint or colors(aging_common.shift(scene.tints, share, 0, blendColor, distanceColor))
+
+    if scene.cells > 1 then
+      const phase = particle_cell_common.phase(scene.mode, age, birth.life, birth.framerate, scene.cells, birth.start)
+      const aim = particle_cell_common.aim(phase, scene.blend)
+
+      copy.flip = true
+      emitter.FlipbookFramerate = NumberRange.new(particle_cell_common.framerate(aim))
+    end
+
+    emitter.TimeScale = 0
+  end
+
+  -- the copies of every particle alive now, hidden, into `set`
+  const function fill(set: { Copy })
+    const now = ages.elapsed
+
+    ages.shown = now
+
+    if key == nil and obj.Parent ~= nil then
+      key = obj:GetFullName()
+    end
+
+    if #births == 0 then
+      return
+    end
+
+    const scene = sceneOf()
+
+    if scene == nil then
+      return
+    end
 
     for _, birth in births do
       const age = now - birth.born
@@ -910,50 +1227,164 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       end
 
       const copy = make()
-      const emitter = copy.emitter
 
       table.insert(set, copy)
-      const position, velocity = aging_common.motion(birth.position, birth.velocity, pull, wind, drag, age)
-      const speed = vector.magnitude(velocity)
-      const share = age / birth.life
-
-      if copy.point.Parent ~= mount then
-        copy.point.Parent = mount
-      end
-
-      copy.point.CFrame = carrier * launchFrame(position, directionOf(velocity, speed, birth.velocity))
-
-      emitter.Lifetime = NumberRange.new(math.max(birth.life - age, MIN_LIFE))
-      emitter.Speed = NumberRange.new(speed)
-      emitter.Rotation = NumberRange.new(birth.rotation + birth.spin * age)
-      emitter.RotSpeed = NumberRange.new(birth.spin)
-
-      emitter.Size = flatSize
-        or numbers(aging_common.shift(sizes, share, birth.size, blendNumber, distanceNumber), 0, math.huge)
-      copy.clear = flatClear
-        or numbers(aging_common.shift(clears, share, birth.transparency, blendNumber, distanceNumber), 0, 1)
-      emitter.Transparency = HIDDEN
-      emitter.Squash = flatSquash
-        or numbers(
-          aging_common.shift(squashes, share, birth.squash, blendNumber, distanceNumber),
-          -math.huge,
-          math.huge
-        )
-      emitter.Color = flatTint or colors(aging_common.shift(tints, share, 0, blendColor, distanceColor))
-
-      if cells > 1 then
-        const phase = particle_cell_common.phase(mode, age, birth.life, birth.framerate, cells, birth.start)
-        const aim = particle_cell_common.aim(phase, blend)
-
-        copy.flip = true
-        emitter.FlipbookFramerate = NumberRange.new(particle_cell_common.framerate(aim))
-      end
-
-      emitter.TimeScale = 0
+      pose(scene, copy, birth, age)
     end
   end
 
+  -- the next copy of every particle handed over, emitted hidden at the age
+  -- it is drawn at HANDOVER_LEAD frames on, the last frame's delta taken
+  -- for each of them. the ones the budget passed by last frame go first,
+  -- then the youngest, so past the budget the oldest keep their copy a frame
+  const function hand(deadline: number): boolean
+    if #handovers == 0 then
+      return true
+    end
+
+    const scene = sceneOf()
+
+    if scene == nil then
+      return true
+    end
+
+    dress()
+
+    const ahead = played + HANDOVER_LEAD * stride * pace
+    local whole = true
+
+    for pass = 1, 2 do
+      const first = pass == 1
+
+      for _, entry in handovers do
+        if entry.skipped ~= first or entry.emitted ~= nil then
+          continue
+        end
+
+        const age = ahead - entry.birth.born
+
+        if age >= entry.birth.life then
+          entry.skipped = false
+
+          continue
+        end
+
+        if not whole or os.clock() >= deadline then
+          whole = false
+          entry.skipped = true
+
+          continue
+        end
+
+        const copy = make()
+
+        pose(scene, copy, entry.birth, age)
+        copy.emitter:Emit(1)
+        entry.emitted = copy
+        entry.skipped = false
+      end
+    end
+
+    return whole
+  end
+
+  const function handTo(birth: Birth, copy: Copy?)
+    table.insert(handovers, {
+      birth = birth,
+      shown = copy,
+      emitted = nil,
+      born = nil,
+      thawed = nil,
+      skipped = false,
+    })
+  end
+
+  -- play takes over the flipbook particles, which no copy can run on with
+  -- its cell, from where they stand or from where a pause left them: since
+  -- a show every one alive, its copy on screen kept until the first one
+  -- handed over takes its place, else only the ones with a copy, the rest
+  -- being the engine's
+  const function handOver()
+    const start = paused or ages.elapsed
+    const mine: { [Birth]: Copy } = {}
+    local kept = 0
+
+    paused = nil
+
+    for i = 1, #shown do
+      const copy = shown[i]
+
+      if not copy.flip then
+        kept += 1
+        shown[kept] = copy
+      elseif copy.birth ~= nil then
+        mine[copy.birth] = copy
+      else
+        spendOne(copy)
+      end
+    end
+
+    for i = #shown, kept + 1, -1 do
+      shown[i] = nil
+    end
+
+    if owned and particle_cell_common.count(obj.FlipbookLayout, obj.FlipbookSizeX, obj.FlipbookSizeY) > 1 then
+      for _, birth in births do
+        const age = start - birth.born
+
+        if age >= 0 and age < birth.life then
+          handTo(birth, mine[birth])
+          mine[birth] = nil
+        end
+      end
+    else
+      for birth, copy in mine do
+        if start - birth.born < birth.life then
+          handTo(birth, copy)
+          mine[birth] = nil
+        end
+      end
+    end
+
+    for _, copy in mine do
+      spendOne(copy)
+    end
+
+    owned = false
+
+    if #handovers == 0 then
+      return
+    end
+
+    table.sort(handovers, function(a: Handover, b: Handover)
+      return a.birth.born > b.birth.born
+    end)
+
+    played = start
+    stride = 0
+    handBefore = nil
+    handRetries = 0
+
+    enlist(state)
+    queue(state)
+  end
+
+  state = {
+    stage = stage,
+
+    unseen = function()
+      return ages.due or placed ~= nil or emitted ~= nil or born ~= nil or thawed ~= nil
+    end,
+
+    drop = drop,
+    hand = hand,
+  }
+
   const function place()
+    stopHandover()
+    paused = nil
+    owned = true
+
     prune()
     dress()
 
@@ -1031,28 +1462,18 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     due = false,
 
     -- a flipbook copy carries a framerate made to steer it, so it never runs
-    -- on: live, it is cleared and the engine's own particles take over
+    -- on: live, its particle is handed over, drawn again at its cell every
+    -- frame until it dies, while the engine's own particles take over from
+    -- there. stopped, each stands where its copy on screen does
     run = function(timeScale: number)
-      if timeScale > 0 then
+      if timeScale <= 0 then
+        stopHandover()
+      elseif #handovers == 0 then
         drop()
-
-        local kept = 0
-
-        for i = 1, #shown do
-          const copy = shown[i]
-
-          if copy.flip then
-            spend({ copy })
-          else
-            kept += 1
-            shown[kept] = copy
-          end
-        end
-
-        for i = #shown, kept + 1, -1 do
-          shown[i] = nil
-        end
+        handOver()
       end
+
+      pace = timeScale
 
       for _, copy in shown do
         if not copy.flip then
@@ -1119,6 +1540,7 @@ function rebirth.stop()
 
   table.clear(STATES)
   table.clear(QUEUE)
+  table.clear(HANDING)
   unbind()
 
   if holder ~= nil then
