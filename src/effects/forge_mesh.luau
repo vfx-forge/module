@@ -668,11 +668,12 @@ forge_mesh.cards = {
 -- read at emit, which the applier, retime and resize treat as its own
 forge_mesh.companions = { force_rows.rows, material_rows.rows }
 
--- a path piece flying on past its end lives its flight time longer
+-- the longest life a piece can draw, a modifier's reach included, and a path
+-- piece flying on past its end lives its flight time longer
 function forge_mesh.duration(_, attrs: any)
   const flight = if attrs.Motion == "Path" and attrs.AfterPath == "Continue" then attrs.FlightTime.Max else 0
 
-  return attrs.Lifetime.value.Max + flight
+  return reader.ceiling(attrs.Lifetime) + flight
 end
 
 forge_mesh.constant = true

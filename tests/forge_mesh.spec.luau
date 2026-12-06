@@ -1,3 +1,4 @@
+const serde = require("@lune/serde")
 const lerp = require("@mod/lerp")
 const curves = require("@mod/curves")
 const attr = require("@mod/attributes")
@@ -224,6 +225,58 @@ const function counted(body: () -> ()): number
   end
 
   return draws
+end
+
+-- the Lifetime modifier an owner's mesh stored, as Studio frames it: a
+-- randomizer from NumberRange(0, 0) to NumberRange(10, 10), base64 over zstd
+const OWNER_LIFETIME =
+  "v1:ASi1L/0gby0CAMQCAQVzdGFydAEAAQIAAAAuLnQDAAAAbGl0Lg92ACRACnJhbmRvbWl6ZXIAAAIJAE+YAcdBKQJYXb9C+D0c0xBMMxY4Ag=="
+
+const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+const function unbase64(buf: buffer): buffer
+  const text = string.gsub(buffer.tostring(buf), "=", "")
+  const out = {}
+  local bits, count = 0, 0
+
+  for i = 1, #text do
+    bits = bits * 64 + (string.find(BASE64, string.sub(text, i, i), 1, true) :: number) - 1
+    count += 6
+
+    if count >= 8 then
+      count -= 8
+      table.insert(out, string.char(math.floor(bits / 2 ^ count)))
+      bits %= 2 ^ count
+    end
+  end
+
+  return buffer.fromstring(table.concat(out))
+end
+
+-- `body` reading modifiers framed as Studio frames them, the harness's hex
+-- stand-ins put back once it ends
+const function studioFramed(body: () -> ())
+  frame.configure({
+    encode = function(buf: buffer)
+      return buf
+    end,
+    decode = unbase64,
+  }, {
+    compress = function(buf: buffer)
+      return buf
+    end,
+    decompress = function(buf: buffer)
+      return buffer.fromstring(serde.decompress("zstd", buffer.tostring(buf)))
+    end,
+  })
+
+  const ok, err = pcall(body)
+
+  frame.configure(harness.fakeEncoding, harness.fakeCompression)
+
+  if not ok then
+    error(err, 0)
+  end
 end
 
 -- a randomizer from `low` to `high` on the row `name`, drawn per component
@@ -2626,6 +2679,58 @@ harness.suite(function()
         expect(math.abs(alone[1] - alone[2]) > EPSILON).toBe(true)
         expect(beside).toEqual(alone)
         expect(drawn()).toEqual(alone)
+      end)
+    end)
+
+    test("a Lifetime randomizer stored between two ranges draws each piece a life between them", function()
+      studioFramed(function()
+        staged(function()
+          const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+          const part = template(parent, { EmitCount = 30, Speed = STILL, Lifetime = NumberRange.new(1, 1) })
+
+          part:SetAttribute(mods.attrName("attribute", "Lifetime"), OWNER_LIFETIME)
+
+          recording(function(lives)
+            const env = effects.emit(0, part, { seed = 7 })
+            local count, longest = 0, 0
+            const seen = {}
+
+            for _, life in lives do
+              count += 1
+              longest = math.max(longest, life)
+              seen[life] = true
+
+              expect(life >= 0 and life <= 10).toBe(true)
+            end
+
+            expect(count).toBe(30)
+            expect(longest > 5).toBe(true)
+            local distinct = 0
+
+            for _ in seen do
+              distinct += 1
+            end
+
+            expect(distinct > 20).toBe(true)
+
+            env:Clear()
+          end)
+        end)
+      end)
+    end)
+
+    test("a mesh's duration is the longest life its Lifetime modifier can draw", function()
+      studioFramed(function()
+        staged(function()
+          const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+          const part = template(parent, { Lifetime = NumberRange.new(1, 1) })
+          const ctx = { ref = part, obj = part, effect = forge_mesh } :: any
+
+          part:SetAttribute(mods.attrName("attribute", "Lifetime"), OWNER_LIFETIME)
+          reader.resolve(forge_mesh :: any, ctx)
+
+          expect(ctx.duration).toBe(10)
+        end)
       end)
     end)
 

@@ -1025,6 +1025,93 @@ const function curveLanes(ref: Instance, name: string, row: knob.Knob, lanes: { 
   return out
 end
 
+-- the lanes of a row resting at a range, read as the numbers its draw
+-- samples: a range endpoint whose ends agree is that number and one whose ends
+-- differ a draw between them, which is what a range endpoint always meant. the
+-- plugin writes a range row's modifier values as ranges, and a lane that
+-- sampled one was refused whole, the row playing its plain range instead. one
+-- table per stored content, and the lanes themselves when no endpoint is a range
+const RANGE_LANES: { [any]: { [string]: { any } } } = setmetatable({}, { __mode = "k" }) :: any
+
+const function lowOf(v: any): any
+  return if typeof(v) == "NumberRange" then v.Min else v
+end
+
+const function highOf(v: any): any
+  return if typeof(v) == "NumberRange" then v.Max else v
+end
+
+const function rangeEndpoint(x: any): any
+  if type(x) ~= "table" then
+    return x
+  end
+
+  if x.t == "lit" and typeof(x.v) == "NumberRange" then
+    const v = x.v :: NumberRange
+
+    return table.freeze(if v.Min == v.Max then value.lit(v.Min) else value.draw(v.Min, v.Max, x.weight))
+  end
+
+  if x.t == "draw" and (typeof(x.a) == "NumberRange" or typeof(x.b) == "NumberRange") then
+    return table.freeze(value.draw(lowOf(x.a), highOf(x.b), x.weight))
+  end
+
+  return x
+end
+
+const function rangeLanes(lanes: { [string]: { any } }): { [string]: { any } }
+  const known = RANGE_LANES[lanes]
+
+  if known ~= nil then
+    return known
+  end
+
+  local out: { [string]: { any } }? = nil
+
+  for lane, queue in lanes do
+    for i, m in queue do
+      const start, finish = rangeEndpoint(m.start), rangeEndpoint(m.finish)
+
+      if start == m.start and finish == m.finish then
+        continue
+      end
+
+      if out == nil then
+        out = table.clone(lanes)
+      end
+
+      const held = out :: { [string]: { any } }
+
+      if held[lane] == queue then
+        held[lane] = table.clone(queue)
+      end
+
+      const entry = table.clone(m)
+
+      entry.start = start
+      entry.finish = finish
+      held[lane][i] = table.freeze(entry)
+    end
+  end
+
+  -- frozen as the stored lanes are
+  if out ~= nil then
+    for _, queue in out do
+      if not table.isfrozen(queue) then
+        table.freeze(queue)
+      end
+    end
+
+    table.freeze(out)
+  end
+
+  const read = out or lanes
+
+  RANGE_LANES[lanes] = read
+
+  return read
+end
+
 local wrap
 
 local function trackOf(
@@ -1063,7 +1150,7 @@ local function trackOf(
       local live = found.live
 
       if live == nil then
-        live = moving(lanes)
+        live = moving(rangeLanes(lanes))
         found.live = live
       end
 
@@ -1315,6 +1402,50 @@ local function rowIndex(t: any, k: any)
   end
 
   return resolveRow(state, t, module.properties, state.propPending, "property", k)
+end
+
+const function numberOr(v: any, fallback: number): number
+  return if type(v) == "number" and v == v and math.abs(v) ~= math.huge then v else fallback
+end
+
+-- the most a number row can come to, for a rule sizing the effect by the
+-- longest a piece can draw: the top of where the row rests and of every value
+-- its stored lanes name. a lane drawing between two values reaches the higher,
+-- and one eased past its ends is not followed there
+function reader.ceiling(track: any): number
+  const rest = track.value
+  local top = numberOr(highOf(rest), 0)
+  const found = queueFor(track.state, track.source, track.name, track.row)
+  local lanes = found.lanes
+
+  if lanes == nil then
+    return top
+  end
+
+  if typeof(rest) == "NumberRange" then
+    lanes = rangeLanes(lanes)
+  end
+
+  const function reach(x: any)
+    if type(x) ~= "table" then
+      return
+    end
+
+    if x.t == "lit" then
+      top = math.max(top, numberOr(highOf(x.v), top))
+    elseif x.t == "draw" then
+      top = math.max(top, numberOr(highOf(x.a), top), numberOr(highOf(x.b), top))
+    end
+  end
+
+  for _, queue in lanes :: { [string]: { any } } do
+    for _, m in queue do
+      reach(m.start)
+      reach(m.finish)
+    end
+  end
+
+  return top
 end
 
 -- a ranged row of the rows `attrs` a read returned, drawn again from
