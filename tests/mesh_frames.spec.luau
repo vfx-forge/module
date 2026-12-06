@@ -1,4 +1,8 @@
 local attr = require("@mod/attributes")
+local mods = require("@mod/mods")
+local value = require("@mod/value")
+local frame = require("@mod/modifier_frame")
+local codec = require("@mod/modifier_codec")
 local harness = require("@tests/harness")
 local effects = require("@srv/effects")
 local utility = require("@mod/utility")
@@ -11,8 +15,11 @@ local test, expect = harness.test, harness.expect
 
 local mesh = require("@vfx/mesh")
 
+frame.configure(harness.fakeEncoding, harness.fakeCompression)
+
 const Color3 = harness.datatypes.Color3
 const Vector3 = harness.datatypes.Vector3
+const NumberRange = harness.datatypes.NumberRange
 
 type Options = {
   key: string?,
@@ -655,6 +662,52 @@ harness.suite(function()
         expect(placed.CFrame.Position).toBe(Vector3.new(2, 0, 0))
 
         env:Clear()
+      end)
+    end)
+  end)
+
+  harness.describe("a mesh's pieces", function()
+    test("a randomizer added to a row moves no piece's turn", function()
+      staged(function(_, fake)
+        const attributes = {
+          EmitCount = 3,
+          EffectDuration = NumberRange.new(1, 3),
+          MinInitRot = Vector3.zero,
+          MaxInitRot = Vector3.new(90, 90, 90),
+        }
+
+        -- each piece's pose as it spawned
+        const function drawn(m: Instance): { any }
+          const seen = {}
+          const env = effects.emit(0, m, { seed = 7 })
+
+          for i, piece in fake.folder:GetChildren() do
+            seen[i] = (piece :: any).CFrame
+          end
+
+          env:Clear()
+
+          return seen
+        end
+
+        const alone = drawn((model({ attributes = attributes })))
+
+        -- a spin, which turns nothing on the frame a piece spawns, so only its
+        -- draws can tell
+        const queue = {
+          { kind = "randomizer", chain = false, start = value.lit(0), finish = value.lit(90) },
+        }
+
+        attributes[mods.attrName("attribute", "PartRotSpeed")] = frame.frame(codec.encode({ v = 1, queue = queue }))
+
+        const beside = drawn((model({ attributes = attributes })))
+
+        expect(#alone).toBe(3)
+        expect(alone[1] ~= alone[2]).toBe(true)
+
+        for i, pose in alone do
+          expect(beside[i]).toBe(pose)
+        end
       end)
     end)
   end)

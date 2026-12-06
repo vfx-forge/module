@@ -5,6 +5,7 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local look_common = require("@mod/common/look")
+local aging_common = require("@mod/common/aging")
 
 local emitters = require("@root/emitters")
 
@@ -25,11 +26,11 @@ local function piece(
   obj: BasePart,
   duration: number,
   set: frame_store.Set?,
-  textureSet: frame_store.Set?
+  textureSet: frame_store.Set?,
+  rng: Random
 )
   local ref = ctx.ref :: Model
   local scope = ctx.scope
-  local rng = lifetime.random(scope)
 
   -- a piece is a look and never a body, whatever its Start was left as: it
   -- neither collides nor weighs on what it is welded to
@@ -37,10 +38,6 @@ local function piece(
   obj.Massless = true
 
   local sync = attrs.SyncPosition
-
-  local rotSpeed = attrs.PartRotSpeed(nil, duration)
-
-  local rotSpeedStart = rotSpeed.at(0)
 
   local spreadAngle = attrs.SpreadAngle
 
@@ -61,8 +58,6 @@ local function piece(
   local origin = utility.getTransformedOriginExtents(parent)
   local goalCFrameOffset = start.CFrame:ToObjectSpace(goal.CFrame)
 
-  local currentRotSpeed = rotSpeedStart
-
   local currentRot = CFrame.fromOrientation(initRot.x, initRot.y, initRot.z)
   local currentCFrame = CFrame.identity
 
@@ -71,6 +66,11 @@ local function piece(
     math.rad(rng:NextNumber(-spreadAngle.y, spreadAngle.y)),
     0
   )
+
+  -- the rows roll after the piece's own draws, so a modifier added to one
+  -- leaves its life, turn and spread where they were
+  local rotSpeed = attrs.PartRotSpeed(nil, duration, nil, rng)
+  local currentRotSpeed = rotSpeed.at(0)
 
   local sizeStart, sizeEnd = start.Size, goal.Size
 
@@ -89,6 +89,7 @@ local function piece(
   const look = look_common.start(scope, obj, start, attrs, duration, { frames = set, textures = textureSet }, {
     owner = ref,
     decals = { list = decals, flipbooks = flipbooks, twins = twins },
+    rng = rng,
   })
 
   local function pose(deltaTime: number)
@@ -188,7 +189,6 @@ local play = {}
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: Model
   local scope = ctx.scope
-  local rng = lifetime.random(scope)
 
   local start = ref:FindFirstChild("Start")
   local goal = ref:FindFirstChild("End")
@@ -239,7 +239,13 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   -- each piece runs on a thread the effect holds, so a clear closes it
   local outstanding = lifetime.join(scope)
 
-  for _ = 1, attrs.EmitCount do
+  -- each piece draws from a generator of its own, keyed by the effect's seed
+  -- and its place in the emit, so what one piece or one row draws never moves
+  -- another piece's draws
+  const seed = scope.seed or lifetime.seedOf(scope)
+
+  for index = 1, attrs.EmitCount do
+    const rng = aging_common.keyed(seed, index)
     local duration = rng:NextNumber(range.Min, range.Max)
 
     lifetime.spawn(outstanding, function()
@@ -251,7 +257,8 @@ function play.emit(ctx: reader.Ctx, attrs: any)
         pool.take(scope, start) :: BasePart,
         duration,
         set,
-        textureSet
+        textureSet,
+        rng
       )
     end)
   end
