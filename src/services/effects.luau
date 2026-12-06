@@ -54,6 +54,14 @@ local function nowOf(emit: lifetime.emit): number
   return if reel ~= nil then reel.now else scheduler.now
 end
 
+-- where an emit's time starts: outside a reel, past the real time of the
+-- frame's gap it was made in, which its steps leave out of their first frame
+local function bornOf(emit: lifetime.emit): number
+  local reel = emit.clock.reel
+
+  return if reel ~= nil then reel.now else scheduler.now + scheduler.lag()
+end
+
 local EMPTY_ENV: types.EmitEnv = {
   Finished = Promise.resolve(),
   Clear = NOOP,
@@ -191,7 +199,7 @@ function METHODS.GetTime(env: any)
   end
 
   local emit = rawget(env, EMIT)
-  local since = nowOf(emit) - rawget(env, BORN)
+  local since = math.max(nowOf(emit) - rawget(env, BORN), 0)
 
   -- a first call from a step that runs earlier in this pass than the wait
   -- phase's depth 0 bucket counts this frame's delta twice
@@ -259,7 +267,7 @@ local ENV = {
 local function envOf(emit: lifetime.emit): types.EmitEnv
   local env = {
     [EMIT] = emit,
-    [BORN] = nowOf(emit),
+    [BORN] = bornOf(emit),
 
     -- a closure rather than a method, so `env.Clear()` with no self keeps
     -- working as it always has

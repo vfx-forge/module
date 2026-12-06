@@ -371,6 +371,18 @@ do
   end
 end
 
+-- no real time passes between the frames a spec steps by hand, so a step
+-- added between them gets the next frame's whole delta; harness.realTime
+-- moves it. required only once the warn hook is in place, since the scheduler
+-- pulls in the logger
+local scheduler = require("@mod/scheduler")
+
+local function still()
+  return 0
+end
+
+scheduler.engine.now = still
+
 --------------------------------------------------------------------------------
 -- tiniest pin
 --------------------------------------------------------------------------------
@@ -636,6 +648,27 @@ function harness.captureWarnings(fn: () -> ()): { string }
   assert(ok, tostring(err))
 
   return captured
+end
+
+-- runs fn with the real time the scheduler reads standing wherever fn puts it
+-- through `at`, from 0, so a spec can stall between the frames it steps; the
+-- still clock is back once fn ends, whether or not it threw
+function harness.realTime(fn: (at: (seconds: number) -> ()) -> ())
+  local now = 0
+
+  scheduler.engine.now = function()
+    return now
+  end
+
+  local ok, err = pcall(fn, function(seconds: number)
+    now = seconds
+  end)
+
+  scheduler.engine.now = still
+
+  if not ok then
+    error(err, 0)
+  end
 end
 
 function harness.suite(fn: () -> ())

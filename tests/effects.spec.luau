@@ -376,6 +376,39 @@ harness.suite(function()
       built.restore()
     end)
 
+    test("GetTime and the emit's waits leave out a stall just before the emit", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        local built = fresh()
+        local log = {}
+
+        registry.register(module("waits", "Folder", function(ctx: any)
+          lifetime.wait(ctx.scope, 0.5)
+          table.insert(log, "waited")
+          lifetime.wait(ctx.scope, 10)
+        end))
+
+        scheduler.frame(0.25)
+        at(1)
+
+        local env = effects.emit(0, harness.make("Folder"))
+
+        at(1.25)
+        scheduler.frame(1.25)
+
+        expect(math.abs(env:GetTime() - 0.25) < 1e-9).toBe(true)
+        expect(log).toEqual({})
+
+        at(1.5)
+        scheduler.frame(0.25)
+
+        expect(math.abs(env:GetTime() - 0.5) < 1e-9).toBe(true)
+        expect(log).toEqual({ "waited" })
+
+        env:Clear()
+        built.restore()
+      end)
+    end)
+
     test(
       "GetTime first asked once the emit has finished answers the real seconds since it, then stands still",
       function()

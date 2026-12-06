@@ -42,6 +42,11 @@ type Step = Handle & {
   phase: Phase,
   depth: number,
   home: Slots,
+
+  -- until the first run of a step added between global frames: the frame
+  -- before it, and the real seconds after that frame began it was added at
+  born: number?,
+  lag: number,
 }
 
 -- a frame loop of its own that its caller steps by hand, outside the global
@@ -146,6 +151,11 @@ scheduler.after = nil :: (() -> ())?
 -- count the time before it first asked for its own
 scheduler.now = 0
 
+-- what a spec stands in
+scheduler.engine = {
+  now = os.clock,
+}
+
 local slots = slotsOf()
 
 -- every reel's slots, by reel, until it is destroyed
@@ -159,6 +169,10 @@ local service: any = RunService
 local connection: RBXScriptConnection? = nil
 local bound = false
 local stopped = false
+
+-- the global frames so far, and the real time the last of them began at
+local frames = 0
+local began = 0
 
 -- the pass in progress, kept out here so a throw can re-enter it one step
 -- after the thrower. a step must not yield: one that does leaves the pass
@@ -181,6 +195,18 @@ table.insert(clock.unfolded, function()
   scaling = true
 end)
 
+-- the first delta of a step added between global frames is only the time
+-- since it was added, so a stall before an emit never reaches what the emit
+-- started: the frame's less its lag, and none in the frame it was added in,
+-- between its halves
+local function firstDelta(step: Step, deltaTime: number)
+  local lag = if step.born == frames then deltaTime else step.lag
+
+  step.born = nil
+
+  return if lag < deltaTime then deltaTime - lag else 0
+end
+
 -- the pass is read into locals, and written back before each step runs so a
 -- throw re-enters from where it left off. while every clock runs at 1, as it
 -- does unless something set a speed, a pause or a controller, the frame's delta
@@ -196,7 +222,7 @@ local function sweep()
 
     if step.Connected then
       index, kept = i, k
-      step.run(d)
+      step.run(if step.born == nil then d else firstDelta(step, d))
 
       -- a refresh took the frame off 1: this step is kept, the rest are scaled
       if scaling then
@@ -233,7 +259,10 @@ local function sweepScaled()
       local timeline = step.clock
 
       index, kept = i, k
-      step.run(d * (if timeline.frame == frame then timeline.factor else clock.factorOf(timeline)))
+      step.run(
+        (if step.born == nil then d else firstDelta(step, d))
+          * (if timeline.frame == frame then timeline.factor else clock.factorOf(timeline))
+      )
     end
 
     if step.Connected then
@@ -261,7 +290,10 @@ local function sweepHomed()
       local timeline = step.clock
 
       index, kept = i, k
-      step.run(d * (if timeline.frame == frame then timeline.factor else clock.factorOf(timeline)))
+      step.run(
+        (if step.born == nil then d else firstDelta(step, d))
+          * (if timeline.frame == frame then timeline.factor else clock.factorOf(timeline))
+      )
     end
 
     if step.Connected and step.home == h then
@@ -381,6 +413,7 @@ local function bind()
   end
 
   bound = true
+  began = scheduler.engine.now()
 
   if service:IsRunning() then
     service:BindToRenderStep(COMPUTE_NAME, Enum.RenderPriority.First.Value, scheduler.compute)
@@ -427,6 +460,8 @@ function scheduler.add(
     phase = phase,
     depth = depth or 0,
     home = within or slots,
+    born = nil,
+    lag = 0,
   }
 
   if within == nil then
@@ -435,8 +470,18 @@ function scheduler.add(
 
   insertStep(within, step)
 
-  if reel == nil then
-    bind()
+  if reel ~= nil then
+    return step
+  end
+
+  bind()
+
+  -- one added in a pass of the global frame keeps that frame's timing, and
+  -- one kept for the session is the runtime's own frame work, some of it
+  -- timing the engine's frame and none of it started by an emit
+  if not step.survives and not (passing and home == slots) then
+    step.born = frames
+    step.lag = scheduler.lag()
   end
 
   return step
@@ -478,6 +523,7 @@ function scheduler.adopt(handle: Handle, owner: any)
   end
 
   step.home = within
+  step.born = nil
   insertStep(within, step)
 end
 
@@ -588,6 +634,8 @@ function scheduler.compute(deltaTime: number)
 
   if not passing then
     scheduler.now += deltaTime
+    frames += 1
+    began = scheduler.engine.now()
     clock.tick()
   end
 
@@ -612,6 +660,16 @@ end
 -- not the pass, and may yield
 function scheduler.inPass()
   return passing and coroutine.running() == passer
+end
+
+-- the real seconds since the global frame began, outside a pass of it: what
+-- a step or an emit started now leaves out of its first frame. in a pass, 0
+function scheduler.lag()
+  if passing and home == slots then
+    return 0
+  end
+
+  return math.max(scheduler.engine.now() - began, 0)
 end
 
 function scheduler.frame(deltaTime: number)

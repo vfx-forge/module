@@ -276,6 +276,126 @@ harness.suite(function()
     end)
   end)
 
+  harness.describe("a step's first frame", function()
+    test("a step added after a stall counts only the time since, and one already running the whole frame", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        local running, added = {}, {}
+        local before = scheduler.add("compute", function(deltaTime: number)
+          table.insert(running, deltaTime)
+        end)
+
+        scheduler.frame(0.015625)
+
+        -- a script holds the frame up for 1.25 s, then emits
+        at(1.25)
+
+        local after = scheduler.add("compute", function(deltaTime: number)
+          table.insert(added, deltaTime)
+        end)
+
+        at(1.265625)
+        scheduler.frame(1.265625)
+        at(1.28125)
+        scheduler.frame(0.015625)
+        disconnectAll({ before, after })
+
+        expect(running).toEqual({ 0.015625, 1.265625, 0.015625 })
+        expect(added).toEqual({ 0.015625, 0.015625 })
+      end)
+    end)
+
+    test("a wait started after a stall runs its whole length after it", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        local log = {}
+        local fx = lifetime.effect(lifetime.emit(nil), 0, nil)
+
+        scheduler.frame(0.25)
+        at(1.5)
+
+        lifetime.run(fx, function(scope: lifetime.effect)
+          table.insert(log, lifetime.wait(scope, 0.5))
+        end)
+
+        at(1.75)
+        scheduler.frame(1.75)
+
+        expect(#log).toBe(0)
+
+        at(2)
+        scheduler.frame(0.25)
+
+        expect(log).toEqual({ 0.5 })
+      end)
+    end)
+
+    test("on a slowed clock, and beside a reel, the time since the add is what is scaled", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        local emit = lifetime.emit(nil)
+        local fx = lifetime.effect(emit, 0, nil)
+        local reel = scheduler.reel()
+        local seen = {}
+
+        clock.setSpeed(fx.clock, 0.5)
+        scheduler.frame(0.25)
+        at(1)
+
+        lifetime.step(fx, function(deltaTime: number)
+          table.insert(seen, deltaTime)
+        end)
+
+        at(1.25)
+        scheduler.frame(1.25)
+        at(1.5)
+        scheduler.frame(0.25)
+        lifetime.clear(emit)
+        reel.destroy()
+
+        expect(seen).toEqual({ 0.125, 0.125 })
+      end)
+    end)
+
+    test("a step added in a pass, one kept for the session and one in a reel get the whole delta", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        local reel = scheduler.reel()
+        local seen = {}
+        local handles = {}
+
+        local function into(name: string)
+          return function(deltaTime: number)
+            table.insert(seen, `{name} {deltaTime}`)
+          end
+        end
+
+        local open = false
+
+        table.insert(
+          handles,
+          scheduler.add("compute", function()
+            if open then
+              open = false
+              table.insert(handles, scheduler.add("compute", into("nested"), 1))
+            end
+          end)
+        )
+
+        scheduler.frame(0.25)
+        at(1)
+
+        open = true
+        table.insert(handles, scheduler.add("compute", into("kept"), 0, nil, true))
+        table.insert(handles, scheduler.add("compute", into("reeled"), 0, nil, false, reel.clock))
+
+        at(1.25)
+        scheduler.frame(1.25)
+        reel.frame(0.5)
+        disconnectAll(handles)
+        reel.destroy()
+
+        expect(seen).toEqual({ "kept 1.25", "nested 1.25", "reeled 0.5" })
+      end)
+    end)
+  end)
+
   harness.describe("a step an effect holds", function()
     test("one added with no owner moves onto the effect's clock from its next frame", function()
       local emit = lifetime.emit(nil)
