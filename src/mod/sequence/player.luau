@@ -377,7 +377,7 @@ const function eventsOf(sequence: Instance): event_code.Entries
 end
 
 -- the export's baked camera path; a sequence with none never moves the camera
-const function cameraOf(sequence: Instance): camera_track.Track?
+const function cameraOf(sequence: Instance, fps: number): camera_track.Track?
   const stored = sequence:GetAttribute(format.CAMERA_TRACK)
 
   if stored == nil then
@@ -396,6 +396,13 @@ const function cameraOf(sequence: Instance): camera_track.Track?
 
   if track == nil then
     logger.error(`{name}'s camera path cannot be played: {why}`)
+  end
+
+  const baked = (track :: camera_track.Track).fps
+
+  -- f32 in the track, so an fps like 59.94 never reads back exactly
+  if math.abs(baked - fps) > 1e-3 then
+    logger.error(`{name}'s camera path is baked at {baked} fps but the sequence runs at {fps}: export it again`)
   end
 
   return track
@@ -433,7 +440,7 @@ const function readOf(folder: Instance): Read
     groupOf = groupOf,
     rigCopies = rigCopies,
     events = eventsOf(sequence),
-    camera = cameraOf(sequence),
+    camera = cameraOf(sequence, read.fps),
   }
 end
 
@@ -652,7 +659,9 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   const path = read.camera
   const mainRig = if main then rigs[main] else world
   const drive = if path
-    then camera_drive.new(path, workspace.CurrentCamera, function()
+    then camera_drive.new(path, function()
+      return workspace.CurrentCamera
+    end, function()
       return movement.rootAt(mainRig, path.first)
     end)
     else nil

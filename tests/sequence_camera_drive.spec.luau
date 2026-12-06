@@ -1,9 +1,28 @@
+const keys = require("@mod/sequence/keys")
+const player = require("@mod/sequence/player")
 const harness = require("@tests/harness")
+const scheduler = require("@mod/scheduler")
 const camera_drive = require("@mod/sequence/camera_drive")
 const camera_track = require("@mod/sequence/camera_track")
 const test, expect = harness.test, harness.expect
 
 const HOME = CFrame.new(5, 6, 7) * CFrame.Angles(0, 1, 0)
+const POSE = CFrame.new(3, 4, 12) * CFrame.Angles(-0.2, 0.4, 0)
+const ORIGIN = CFrame.new(40, 2, -7) * CFrame.Angles(0, 1.2, 0)
+const REST = CFrame.new(0, 0, 3)
+
+const HOST = {
+  setup = true,
+  emit = function() end,
+  enable = function() end,
+  disable = function() end,
+}
+
+-- x = 0 at frame 0 and x = 6 at frame 60, Linear
+const DASH = {
+  { frame = 0, value = CFrame.identity, style = "Linear", direction = "In" },
+  { frame = 60, value = CFrame.new(6, 0, 0), style = "Linear", direction = "In" },
+}
 
 const function build()
   const samples = {}
@@ -23,6 +42,12 @@ const function camera()
   return { CameraType = Enum.CameraType.Custom, CFrame = HOME, FieldOfView = 70 }
 end
 
+const function held(cam: any): () -> any
+  return function()
+    return cam
+  end
+end
+
 const function near(a: CFrame, b: CFrame): boolean
   const delta = a:Inverse() * b
   const x, y, z = delta:ToEulerAnglesXYZ()
@@ -34,13 +59,96 @@ const function untouched(cam: any): boolean
   return cam.CameraType == Enum.CameraType.Custom and cam.CFrame == HOME and cam.FieldOfView == 70
 end
 
+const function row(parent: Instance?, class: string, name: string, attrs: { [string]: any }): Instance
+  const inst = harness.make(class, parent)
+
+  inst.Name = name
+
+  for field, value in attrs do
+    inst:SetAttribute(field, value)
+  end
+
+  return inst
+end
+
+-- notk dashes along x from the origin; the camera holds POSE off the rig's
+-- root from frame 20 to past the sequence's end, so only the play's end lets go
+-- lune refuses an attribute string that is not UTF-8, so the folder holds a
+-- stand-in and the read is handed the track itself; the codec has its own spec
+const function withTrack(track: camera_track.Track, read: () -> player.Sequence): player.Sequence
+  const decode = camera_track.decode
+
+  camera_track.decode = function()
+    return track
+  end
+
+  const ok, result = pcall(read)
+
+  camera_track.decode = decode
+
+  if not ok then
+    error(result, 0)
+  end
+
+  return result
+end
+
+const function filmed(): player.Sequence
+  const root = row(nil, "Folder", "Root", {})
+  const sequence = row(root, "Folder", "Dash", { version = 1, fps = 60, length = 90, runtime = "3.3.0" })
+  const notk = row(sequence, "Folder", "notk", { kind = "rig", order = 1, rest = REST })
+  const samples = {}
+
+  for _, entry in DASH do
+    const value = row(notk, "CFrameValue", tostring(entry.frame), { style = "Linear" }) :: CFrameValue
+
+    value.Value = entry.value
+  end
+
+  for _ = 1, 100 do
+    table.insert(samples, { cframe = POSE, fov = 50, cut = false })
+  end
+
+  sequence:SetAttribute("camera_track", "baked")
+
+  return withTrack({ fps = 60, first = 20, samples = samples }, function()
+    return player.new(root, HOST)
+  end)
+end
+
+const function playCamera(): any
+  const cam = workspace.CurrentCamera :: any
+
+  cam.CameraType = Enum.CameraType.Custom
+  cam.CFrame = HOME
+  cam.FieldOfView = 70
+
+  return cam
+end
+
+const function forget(cam: any)
+  cam.CameraType = nil
+  cam.FieldOfView = nil
+  cam.CFrame = CFrame.identity
+end
+
+const function frames(count: number)
+  scheduler.start()
+
+  for _ = 1, count do
+    harness.render(1 / 60)
+  end
+
+  scheduler.stop()
+end
+
 harness.suite(function()
   harness.describe("sequence camera drive", function()
     test("inside the span the camera is scriptable and placed from the anchor", function()
       const track = build()
       const cam = camera()
       const anchor = CFrame.new(0, 0, 100)
-      const drive = camera_drive.new(track, cam, function()
+      const drive = camera_drive.new(track, held(cam), function()
         return anchor
       end)
 
@@ -58,7 +166,7 @@ harness.suite(function()
       const cam = camera()
       local anchor = CFrame.new(0, 0, 100)
       local calls = 0
-      const drive = camera_drive.new(track, cam, function()
+      const drive = camera_drive.new(track, held(cam), function()
         calls += 1
 
         return anchor
@@ -78,7 +186,7 @@ harness.suite(function()
       local calls = 0
       local takenAt: number? = nil
       local frame = 0
-      const drive = camera_drive.new(track, cam, function()
+      const drive = camera_drive.new(track, held(cam), function()
         calls += 1
         takenAt = frame
 
@@ -97,7 +205,7 @@ harness.suite(function()
 
     test("leaving the span puts the camera back", function()
       const cam = camera()
-      const drive = camera_drive.new(build(), cam, function()
+      const drive = camera_drive.new(build(), held(cam), function()
         return CFrame.new(0, 0, 100)
       end)
 
@@ -115,7 +223,7 @@ harness.suite(function()
       const track = build()
       const cam = camera()
       local anchor = CFrame.new(0, 0, 100)
-      const drive = camera_drive.new(track, cam, function()
+      const drive = camera_drive.new(track, held(cam), function()
         return anchor
       end)
 
@@ -133,7 +241,7 @@ harness.suite(function()
 
     test("stop inside the span puts the camera back", function()
       const cam = camera()
-      const drive = camera_drive.new(build(), cam, function()
+      const drive = camera_drive.new(build(), held(cam), function()
         return CFrame.new(0, 0, 100)
       end)
 
@@ -147,9 +255,55 @@ harness.suite(function()
       expect(cam.CFrame).toBe(CFrame.new(1, 1, 1))
     end)
 
+    test("overlapping drives keep the camera until the last lets go", function()
+      const track = build()
+      const cam = camera()
+      const first = camera_drive.new(track, held(cam), function()
+        return CFrame.new(0, 0, 100)
+      end)
+      const second = camera_drive.new(track, held(cam), function()
+        return CFrame.new(50, 0, 0)
+      end)
+
+      first.step(110)
+      second.step(120)
+      first.step(130)
+      expect(near(cam.CFrame, CFrame.new(50, 0, 0) * (camera_track.at(track, 120)))).toBe(true)
+
+      first.stop()
+      second.step(140)
+      expect(cam.CameraType).toBe(Enum.CameraType.Scriptable)
+      expect(near(cam.CFrame, CFrame.new(50, 0, 0) * (camera_track.at(track, 140)))).toBe(true)
+
+      second.stop()
+      expect(untouched(cam)).toBe(true)
+    end)
+
+    test("a missing camera leaves the drive waiting", function()
+      const track = build()
+      const cam = camera()
+      local current: any = nil
+      const drive = camera_drive.new(track, function()
+        return current
+      end, function()
+        return CFrame.new(0, 0, 100)
+      end)
+
+      drive.step(110)
+      drive.stop()
+      current = cam
+      drive.step(111)
+
+      expect(cam.CameraType).toBe(Enum.CameraType.Scriptable)
+      expect(near(cam.CFrame, CFrame.new(0, 0, 100) * (camera_track.at(track, 111)))).toBe(true)
+
+      drive.stop()
+      expect(untouched(cam)).toBe(true)
+    end)
+
     test("stop outside the span changes nothing", function()
       const cam = camera()
-      const drive = camera_drive.new(build(), cam, function()
+      const drive = camera_drive.new(build(), held(cam), function()
         return CFrame.new(0, 0, 100)
       end)
 
@@ -166,7 +320,7 @@ harness.suite(function()
       const track = build()
       const cam = camera()
       local anchor: CFrame? = nil
-      const drive = camera_drive.new(track, cam, function()
+      const drive = camera_drive.new(track, held(cam), function()
         return anchor
       end)
 
@@ -181,6 +335,60 @@ harness.suite(function()
 
       drive.stop()
       expect(untouched(cam)).toBe(true)
+    end)
+  end)
+
+  harness.describe("a play's camera", function()
+    -- the bake measures from the main root where its keys have it at the
+    -- path's first frame, so the play must place from the same point
+    test("is placed from the main rig's root at the path's first frame, and stays put as the rig moves on", function()
+      const cam = playCamera()
+      const handle = filmed():Play({ origin = ORIGIN, rigs = { notk = { model = harness.make("Model") } } })
+      const want = ORIGIN * REST * keys.at(DASH, 20) * POSE
+
+      frames(30)
+      expect(cam.CameraType).toBe(Enum.CameraType.Scriptable)
+      expect(near(cam.CFrame, want)).toBe(true)
+      expect(cam.FieldOfView).toBe(50)
+
+      frames(30)
+      expect(near(cam.CFrame, want)).toBe(true)
+
+      handle:Stop()
+      expect(untouched(cam)).toBe(true)
+      forget(cam)
+    end)
+
+    test("goes back as the play ends", function()
+      const cam = playCamera()
+      const handle = filmed():Play({ origin = ORIGIN, rigs = { notk = { model = harness.make("Model") } } })
+
+      frames(80)
+      expect(cam.CameraType).toBe(Enum.CameraType.Scriptable)
+
+      frames(30)
+      expect(handle:IsPlaying()).toBe(false)
+      expect(untouched(cam)).toBe(true)
+      forget(cam)
+    end)
+
+    test("a path baked at another fps is refused", function()
+      const root = row(nil, "Folder", "Root", {})
+      const sequence = row(root, "Folder", "Dash", { version = 1, fps = 60, length = 90, runtime = "3.3.0" })
+
+      row(sequence, "Folder", "notk", { kind = "rig", order = 1, rest = REST })
+      sequence:SetAttribute("camera_track", "baked")
+
+      const ok, err = pcall(
+        withTrack,
+        { fps = 30, first = 0, samples = { { cframe = POSE, fov = 50, cut = false } } },
+        function()
+          return player.new(root, HOST)
+        end
+      )
+
+      expect(ok).toBe(false)
+      expect(string.find(tostring(err), "baked at 30 fps but the sequence runs at 60", 1, true) ~= nil).toBe(true)
     end)
   end)
 end)
