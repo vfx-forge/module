@@ -2,6 +2,7 @@ local mod = require("@mod/mod")
 local knob = require("@mod/knob")
 local mods = require("@mod/mods")
 local lazy = require("@mod/lazy")
+local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 
 local function always()
@@ -160,7 +161,8 @@ ring.layout = {
 -- the longest a segment can last, which is the ring's own clock: the longest
 -- dwell it can draw, then the longest exit it can run
 function ring.duration(_, attrs: any)
-  return attrs.Lifetime.value.Max + math.max(attrs.ShrinkDuration, attrs.OffsetOutDuration, attrs.TransparencyDuration)
+  return reader.ceiling(attrs.Lifetime)
+    + math.max(attrs.ShrinkDuration, attrs.OffsetOutDuration, attrs.TransparencyDuration)
 end
 
 function ring.emit(ctx: any, attrs: any)

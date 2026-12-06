@@ -898,4 +898,45 @@ harness.suite(function()
       expect(plain.Transparency(0).reach("despawn")).toBe(0.5)
     end)
   end)
+
+  harness.describe("a shockwave's run", function()
+    test("reaches the longest life a Lifetime randomizer can draw past the plain range", function()
+      -- as the plugin stores a randomizer on a range row: from one range to another
+      local queue = {
+        {
+          kind = "randomizer",
+          chain = false,
+          start = value.lit(NumberRange.new(0, 0)),
+          finish = value.lit(NumberRange.new(10, 10)),
+        },
+      }
+      local stored = frame.frame(codec.encode({ v = 1, queue = queue }))
+
+      for _, id in { "shockwave_ring", "shockwave_line", "shockwave_debris" } do
+        load()
+
+        local module = registry.get(id) :: any
+
+        local function run(modified: boolean): number
+          harness.reset()
+
+          local ref = harness.make("Part")
+          ref:SetAttribute("Lifetime", NumberRange.new(1, 1))
+
+          if modified then
+            ref:SetAttribute(mods.attrName("attribute", "Lifetime"), stored)
+          end
+
+          local ctx = { ref = ref, obj = ref, effect = module }
+          reader.resolve(module, ctx)
+
+          return ctx.duration
+        end
+
+        local plain, drawn = run(false), run(true)
+
+        assert(near(drawn - plain, 9), `{id}: a run of {plain} s plain, {drawn} s under a randomizer up to 10`)
+      end
+    end)
+  end)
 end)

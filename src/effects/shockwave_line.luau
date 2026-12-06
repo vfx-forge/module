@@ -2,6 +2,7 @@ local mod = require("@mod/mod")
 local knob = require("@mod/knob")
 local mods = require("@mod/mods")
 local lazy = require("@mod/lazy")
+local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 
 local function always()
@@ -190,7 +191,7 @@ line.layout = {
 -- then the longest dwell it can draw, then the longest exit it can run
 function line.duration(_, attrs: any)
   return attrs.Duration
-    + attrs.Lifetime.value.Max
+    + reader.ceiling(attrs.Lifetime)
     + math.max(attrs.ShrinkDuration, attrs.OffsetOutDuration, attrs.TransparencyDuration)
 end
 

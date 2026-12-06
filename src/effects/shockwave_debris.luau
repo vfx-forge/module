@@ -1,6 +1,7 @@
 local mod = require("@mod/mod")
 local knob = require("@mod/knob")
 local lazy = require("@mod/lazy")
+local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 
 local function always()
@@ -134,7 +135,7 @@ debris.layout = {
 -- the dwell's ceiling: a piece's own lifetime is drawn below it, and a queue
 -- naming no duration runs over it
 function debris.duration(_, attrs: any)
-  return attrs.Lifetime.value.Max
+  return reader.ceiling(attrs.Lifetime)
 end
 
 function debris.init()
