@@ -272,7 +272,9 @@ harness.suite(function()
     end)
   end)
 
-  harness.describe("the particle adapter under a reel", function()
+  -- the plain table emitter is one rebirth cannot draw, as a ParticleEmitter2D
+  -- is, so the engine ages it and is paid what the reel's frames owe it
+  harness.describe("the particle adapter under a reel, for an emitter the engine draws", function()
     test(
       "a particle under a reel that is not live is held at TimeScale 0 and gets its authored scale back when it goes live",
       function()
@@ -365,75 +367,6 @@ harness.suite(function()
       scheduler.frame(0.1)
 
       expect(obj.TimeScale).toBe(0)
-
-      lifetime.clear(emit)
-      reel.destroy()
-    end)
-    test("what a veiled reel's frames owe is hidden until it is paid and the reel is unveiled", function()
-      local reel = scheduler.reel()
-      local emit = lifetime.emit(nil, reel.clock)
-      local fx = lifetime.effect(emit, 0, nil)
-      local obj = emitter()
-
-      obj.LocalTransparencyModifier = 0
-      reel.setLive(false)
-      reel.setVeiled(true)
-      adapters.particle(fx, obj, 1)
-
-      expect(obj.LocalTransparencyModifier).toBe(1)
-      expect(reel.settled()).toBe(false)
-      expect(reel.shown()).toBe(true)
-
-      reel.frame(0.2)
-      scheduler.frame(0.1)
-      scheduler.frame(0.1)
-
-      expect(near(obj.TimeScale, 1)).toBe(true)
-
-      -- paid up while the reel is still being run on
-      scheduler.frame(0.1)
-
-      expect(obj.TimeScale).toBe(0)
-      expect(obj.LocalTransparencyModifier).toBe(1)
-
-      reel.frame(0.1)
-      reel.setVeiled(false)
-      scheduler.frame(0.1)
-
-      expect(obj.LocalTransparencyModifier).toBe(1)
-
-      expect(reel.settled()).toBe(false)
-
-      scheduler.frame(0.1)
-
-      expect(obj.LocalTransparencyModifier).toBe(0)
-      expect(reel.settled()).toBe(true)
-
-      lifetime.clear(emit)
-      reel.destroy()
-    end)
-
-    test("frames of a reel that is not veiled are paid where they show, and going live shows a veiled one", function()
-      local reel = scheduler.reel()
-      local emit = lifetime.emit(nil, reel.clock)
-      local fx = lifetime.effect(emit, 0, nil)
-      local obj = emitter()
-
-      obj.LocalTransparencyModifier = 0
-      reel.setLive(false)
-      adapters.particle(fx, obj, 1)
-      reel.frame(0.5)
-
-      expect(obj.LocalTransparencyModifier).toBe(0)
-
-      reel.setVeiled(true)
-      reel.frame(0.5)
-
-      expect(obj.LocalTransparencyModifier).toBe(1)
-
-      reel.setLive(true)
-
-      expect(obj.LocalTransparencyModifier).toBe(0)
 
       lifetime.clear(emit)
       reel.destroy()

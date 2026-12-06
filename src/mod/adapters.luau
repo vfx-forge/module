@@ -124,24 +124,26 @@ end
 -- above 1 or another emit holds them, so a lone emit at 1 writes none. under
 -- a reel that is not live the engine's time stands still, since the reel's
 -- frames run without it, and the TimeScale goes back once it is live again.
--- the engine cannot be stepped, so the seconds the reel's frames move it on
--- while it is not live are owed to the particles and paid on real frames at
--- a TimeScale of at most 1: a scrub forward shows them aged as it went, and
+-- an emitter whose every particle Forge can draw and place
+-- (rebirth.predictable) has its particles drawn from the effect's seed as it
+-- emits, and while the reel is not live the engine emits none, every one
+-- alive at the reel's time being put in the air at its age from a copy of its
+-- own, held still, and run on from there once it is live. `window` is the
+-- seconds already past at the reel's start, as a static restarted part way
+-- through its run has: its particles are drawn by their birth number, so the
+-- ones from before the start are the ones a run from 0 would have made. an
+-- emitter Forge cannot draw for, a ParticleEmitter2D, is aged by the engine,
+-- which cannot be stepped: the seconds the reel's frames move it on while it
+-- is not live are owed to the particles and paid on real frames at a
+-- TimeScale of at most 1, so a scrub forward shows them aged as it went and
 -- a jump arrives late. never more than the longest a particle lives is owed,
--- past which what is in the air no longer changes. what a veiled reel's
--- frames owe is hidden, the emitter's LocalTransparencyModifier at 1, until
--- it is paid, so a jump shows its picture once it stands at its age rather
--- than playing out to it. an emitter whose every particle Forge can draw and
--- place (rebirth.predictable) owes nothing: under a reel its particles are
--- drawn from the effect's seed as it emits, and while the reel is not live
--- the engine emits none, every one alive at the reel's time being put in the
--- air at its age from a copy of its own once the reel stands unveiled, held
--- still, and run on from there once it is live. answers what sets the
+-- past which what is in the air no longer changes. answers what sets the
 -- authored TimeScale and what emits a count of particles
 function adapters.particle(
   scope: lifetime.effect,
   obj: any,
-  authored: number
+  authored: number,
+  window: number?
 ): ((authored: number) -> (), (count: number) -> ())
   local timeline = scope.clock
   local reel = timeline.reel
@@ -149,8 +151,12 @@ function adapters.particle(
   -- what draws and places the particles, nil off a reel or for an emitter
   -- the engine has to draw for
   const ages = if reel ~= nil and rebirth.predictable(obj)
-    then rebirth.new(obj, Random.new(lifetime.seedOf(scope)))
+    then rebirth.new(obj, Random.new(lifetime.seedOf(scope)), if window ~= nil then lifetime.seedOf(scope) else nil)
     else nil
+
+  if ages ~= nil and window ~= nil then
+    ages.skip(window)
+  end
 
   -- a NaN or infinite one falls back to what the emitter has, or to 1
   if not numeric_common.finite(authored) then
@@ -278,10 +284,6 @@ function adapters.particle(
           return false
         end
 
-        if reel.veiled then
-          return true
-        end
-
         showNow()
 
         return false
@@ -342,34 +344,6 @@ function adapters.particle(
       end
   end
 
-  -- the writer that hides the emitter while a veiled debt is paid, and the
-  -- key it waits to be seen by on the reel meanwhile
-  local veil: lifetime.writer? = nil
-  const hidden = {}
-
-  const function hide()
-    if veil ~= nil then
-      return
-    end
-
-    const writer = lifetime.write(scope, obj, "property", "LocalTransparencyModifier")
-
-    veil = writer
-    reel.waiting[hidden] = "veil"
-    lifetime.set(writer, 1)
-  end
-
-  const function show()
-    const writer = veil
-
-    veil = nil
-    reel.waiting[hidden] = nil
-
-    if writer ~= nil then
-      lifetime.leave(writer)
-    end
-  end
-
   local function stopPaying()
     local handle = payout
 
@@ -388,14 +362,7 @@ function adapters.particle(
       owed = 0
       paying = 0
       apply()
-
-      -- paid up, but the reel is still being run on to where it shows
-      if veil ~= nil and reel.veiled and not reel.live then
-        return
-      end
-
       stopPaying()
-      show()
 
       return
     end
@@ -421,26 +388,12 @@ function adapters.particle(
       return
     end
 
-    if reel.veiled then
-      hide()
-    end
-
     if payout == nil then
       payout = scheduler.add("compute", pay, 0, nil, true, clock.REAL)
     end
   end)
 
-  -- what it emits as it joins a veiled reel is at its birth until a frame
-  -- owes it its age
-  if reel.veiled and not reel.live then
-    hide()
-    payout = scheduler.add("compute", pay, 0, nil, true, clock.REAL)
-  end
-
-  lifetime.hold(scope, function()
-    stopPaying()
-    reel.waiting[hidden] = nil
-  end)
+  lifetime.hold(scope, stopPaying)
 
   lifetime.hold(
     scope,
@@ -448,7 +401,6 @@ function adapters.particle(
       owed = 0
       stopPaying()
       apply()
-      show()
     end)
   )
 

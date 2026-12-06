@@ -74,18 +74,13 @@ export type Reel = {
   live: boolean,
   liveChanged: GoodSignal.Signal<boolean>,
 
-  -- whether its frames run far ahead of what the engine has caught up with,
-  -- as a jump of a scrub does: what the engine owes for them is hidden until
-  -- it is paid, rather than shown playing out
-  veiled: boolean,
-
   -- what under it is not on screen yet as its frames left it, each by a key
-  -- of whoever holds it back and why: "veil" while hidden paying its age,
-  -- "show" while not yet put in the air at the time it stands at. what is
-  -- put in the air at the start of a frame's render steps is drawn in that
-  -- frame, so a host that reads this after them, keeping an older picture up
-  -- meanwhile, lets that go once there is none
-  waiting: { [any]: "show" | "veil" },
+  -- of whoever holds it back: "show" while not yet put in the air at the
+  -- time it stands at. what is put in the air at the start of a frame's
+  -- render steps is drawn in that frame, so a host that reads this after
+  -- them, keeping an older picture up meanwhile, lets that go once there is
+  -- none
+  waiting: { [any]: "show" },
 
   -- fired as it is destroyed, before its steps let go, so what was emitted
   -- under it is cleared rather than left standing
@@ -93,12 +88,15 @@ export type Reel = {
 
   frame: (deltaTime: number) -> (),
   setLive: (live: boolean) -> (),
+
+  -- does nothing: nothing is veiled any more, and it goes once the plugin
+  -- stops calling it
   setVeiled: (veiled: boolean) -> (),
 
   -- whether nothing under it is waiting to be seen
   settled: () -> boolean,
 
-  -- whether all of it that is not veiled is on screen
+  -- whether all of it is on screen
   shown: () -> boolean,
 
   destroy: () -> (),
@@ -576,7 +574,6 @@ function scheduler.reel(): Reel
     now = 0,
     live = true,
     liveChanged = GoodSignal.new(),
-    veiled = false,
     waiting = {},
     destroying = GoodSignal.new(),
 
@@ -614,9 +611,7 @@ function scheduler.reel(): Reel
       reel.liveChanged:Fire(live)
     end,
 
-    setVeiled = function(veiled: boolean)
-      reel.veiled = veiled
-    end,
+    setVeiled = function(_veiled: boolean) end,
 
     settled = function()
       return next(reel.waiting) == nil
