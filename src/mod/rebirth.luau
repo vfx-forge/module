@@ -203,12 +203,8 @@ const LINGER: { { key: string, copies: { Copy }, frames: number } } = {}
 -- the most frames a let go emitter's copies linger
 const MAX_LINGER = 6
 
--- the reveal step's binding while any emitter is alive, the heartbeat watched
--- beside it, and when each last ran
+-- the emitters alive, which hold the reveal step's binding
 local alive = 0
-local beat: RBXScriptConnection? = nil
-local served = 0
-local beaten = 0
 
 const function flush()
   for _, entry in LINGER do
@@ -248,7 +244,7 @@ end
 -- a show is revealed on the step after it is emitted, in place of what the
 -- emitter, or one of its name let go, showed before
 const function serve(deltaTime: number)
-  served = os.clock()
+  const served = os.clock()
 
   for state in STATES do
     pcall(state.stage, deltaTime)
@@ -286,10 +282,6 @@ const function hold(state: State)
   end
 
   RunService:BindToRenderStep(REVEAL_NAME, Enum.RenderPriority.First.Value, serve)
-
-  beat = RunService.Heartbeat:Connect(function()
-    beaten = os.clock()
-  end)
 end
 
 const function letGo(state: State)
@@ -303,19 +295,6 @@ const function letGo(state: State)
   alive = 0
   flush()
   RunService:UnbindFromRenderStep(REVEAL_NAME)
-
-  if beat ~= nil then
-    beat:Disconnect()
-    beat = nil
-  end
-end
-
--- whether this runs in a frame's render steps after the reveal step (bound
--- steps run before RenderStepped, measured 2026-12-06 in Edit mode), where
--- an Emit is born in this frame and can be revealed on the next. one made
--- anywhere else is born a frame later, so its emit waits for the reveal step
-const function rendering(): boolean
-  return served > beaten
 end
 
 const function blendNumber(a: number, b: number, t: number): number
@@ -651,7 +630,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
   -- one render step of a show: a flipbook copy revealed the step before is
   -- held at its cell, then copies emitted in an earlier frame take their
   -- place on screen, a flipbook copy run AGE on to its cell, then copies
-  -- placed outside the render steps are emitted, to land on the next step
+  -- placed since are emitted, to land on the next step
   const function stage(deltaTime: number)
     if thawing then
       thawing = false
@@ -834,30 +813,17 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
     prune()
     dress()
 
-    -- a show not revealed yet gives way to this one, the last revealed
-    -- staying up until this one is
-    const now = rendering()
-
-    if emitted ~= nil and now then
-      spend(emitted)
-      emitted = nil
-    end
-
+    -- a show not emitted yet gives way to this one. every emit waits for
+    -- the reveal step: one made in the render steps after it was now and
+    -- then not aged by the next step's run, and drawn at its first cell
+    -- (measured 2026-12-06 on a scrub back: an impact aimed at its last
+    -- cell shown as its full burst for a frame)
     const set: { Copy } = placed or {}
 
     spend(set)
     placed = set
 
     fill(set)
-
-    if now then
-      for _, copy in set do
-        copy.emitter:Emit(1)
-      end
-
-      emitted = set
-      placed = nil
-    end
   end
 
   ages = {
