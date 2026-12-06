@@ -1,7 +1,9 @@
+local clock = require("@mod/clock")
 local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
+local scheduler = require("@mod/scheduler")
 
 local Spin = require("@vfx/spin")
 
@@ -56,6 +58,19 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
   -- placed once the camera has settled, and before anything that follows it
   lifetime.step(scope, frame, "screen")
+
+  -- a reel's frames run only when its host steps them: the sequencer plays
+  -- them from Heartbeat, before the editor moves its camera for the frame
+  -- drawn (measured 2026-12-07, a frame behind, half the screen at a short
+  -- distance), and not at all while paused. so the part is placed again in
+  -- every global frame, on real time and outside the reel
+  if scope.clock.reel ~= nil then
+    const placing = scheduler.add("screen", frame, scope.depth, nil, false, clock.REAL)
+
+    lifetime.hold(scope, function()
+      placing:Disconnect()
+    end)
+  end
 
   -- the part stays placed until the last effect under it finishes
   local children = lifetime.join(scope)
