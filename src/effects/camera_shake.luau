@@ -19,8 +19,13 @@ const function sustained(_, attrs: any)
   return attrs.EmitDuration > 0
 end
 
+-- a shake on a target moves it at full strength wherever the camera is
+const function targeted(_, attrs: any)
+  return attrs.Target ~= nil
+end
+
 const function noFalloff(_, attrs: any)
-  return attrs.FalloffEnabled ~= true
+  return attrs.FalloffEnabled ~= true or attrs.Target ~= nil
 end
 
 -- v2 had no switch: every shake fell off over Falloff studs, 30 where it
@@ -51,12 +56,17 @@ camera_shake.attributes = {
     "Seconds the shake runs before it fades out. At 0 it runs its own fade in, sustain and fade out."
   ),
   Speed = knob(1):mod():label("Speed"):hint("Multiplier on the shake's clock."),
-  Amplitude = knob(2.5):label("Amplitude"):hint("How hard the camera shakes."),
+  Target = knob():instance({ "Model", "BasePart", "Attachment" }):label("Target"):hint(
+    "What the shake moves: a model through its pivot, a part, or an attachment or bone. Empty shakes the camera."
+  ),
+  Amplitude = knob(2.5):label("Amplitude"):hint("How hard the shake is."),
   Frequency = knob(0.2):label("Frequency"):hint("How fast the shake moves. Higher is jerkier."),
-  PositionInfluence = knob(vector.one):label("Position"):hint("How far the shake moves the camera along each axis."),
+  PositionInfluence = knob(vector.one)
+    :label("Position")
+    :hint("How far the shake moves the camera or target along each of its own axes."),
   RotationInfluence = knob(vector.one * 0.2)
     :label("Rotation")
-    :hint("How far the shake turns the camera about each axis."),
+    :hint("How far the shake turns the camera or target about each of its own axes."),
   FadeInTime = knob(0.3)
     :min(0)
     :unit("seconds")
@@ -73,6 +83,7 @@ camera_shake.attributes = {
     .legacy(knob(false), function(ctx: reader.Ctx)
       return madeInV2(reader.source(ctx.ref))
     end)
+    :hidden(targeted)
     :label("Enabled")
     :hint("Whether the shake weakens as the camera gets farther from it. Off, every camera shakes at full strength."),
   FalloffDistance = knob(30)
@@ -91,6 +102,7 @@ camera_shake.layout = {
   {
     title = "Shake",
     entries = {
+      "Target",
       "Amplitude",
       "Frequency",
       { title = "Influence", entries = { "PositionInfluence", "RotationInfluence" } },

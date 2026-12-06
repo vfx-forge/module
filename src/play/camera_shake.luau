@@ -5,6 +5,7 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local scheduler = require("@mod/scheduler")
+local shake_target = require("@mod/shake_target")
 
 local Shake = require("@pkg/Shake")
 
@@ -24,9 +25,16 @@ type Active = {
   thread: thread,
   timeline: clock.Clock,
   done: boolean,
+
+  -- what the shake moves in place of the camera, if anything
+  target: Instance?,
 }
 
 local activeShakes: { Active } = {}
+
+-- the shakes that move a target rather than the camera, which a hook never
+-- takes and a scrub still shows, each at its own time
+local targetShakes: { Active } = {}
 
 -- whether the clock runs under a reel its host is scrubbing rather than
 -- playing
@@ -36,6 +44,10 @@ local function stilled(timeline: clock.Clock): boolean
   return reel ~= nil and not reel.live
 end
 local steps: { scheduler.Handle } = {}
+
+-- the editor's one shot Heartbeat connection that takes the targets' shakes
+-- off, while one is waiting
+local afterHeartbeat: RBXScriptConnection? = nil
 
 -- the hooks game code reads the shake through, which keep the camera unwritten
 local hooks: { lifetime.WriteHook } = {}
@@ -63,7 +75,7 @@ local function unshaken(camera: Camera, base: CFrame, written: CFrame): CFrame
   return base * written:Inverse() * current
 end
 
-local function undo()
+local function undoCamera()
   local camera = workspace.CurrentCamera
   local written = camera:GetAttribute(WRITTEN_ATTRIBUTE)
 
@@ -79,6 +91,11 @@ local function undo()
 
   camera:SetAttribute(BASE_ATTRIBUTE, nil)
   camera:SetAttribute(WRITTEN_ATTRIBUTE, nil)
+end
+
+local function undo()
+  undoCamera()
+  shake_target.liftAll()
 end
 
 -- every running shake one frame on: the shakes summed as one CFrame, and the
@@ -147,6 +164,81 @@ local function wake(finished: { thread }?)
   for _, thread in finished do
     task.spawn(thread)
   end
+end
+
+-- the editor has no PreAnimation, so a target's shake comes off at the next
+-- Heartbeat, ahead of a sequencer preview or a script stepping there: a
+-- connection made after theirs runs before them (measured 2026-12-06,
+-- Heartbeat runs its newest connection first)
+local function liftAtHeartbeat()
+  if afterHeartbeat ~= nil or RunService:IsRunning() then
+    return
+  end
+
+  const found, heartbeat = pcall(function()
+    return (RunService :: any).Heartbeat
+  end)
+
+  if not found or heartbeat == nil then
+    return
+  end
+
+  afterHeartbeat = heartbeat:Once(function()
+    afterHeartbeat = nil
+    shake_target.liftAll()
+  end)
+end
+
+-- every target's shakes summed and put on it for the frame to be drawn, from
+-- where its own motion has it now: the shake came off once the last frame
+-- was drawn, so an animation, a tween, physics or a sequence moves it
+-- unshaken in between, and the shake is never in what they read
+local function shakeTargets()
+  if #targetShakes == 0 then
+    return
+  end
+
+  local totals: { [Instance]: CFrame } = {}
+  local stillActive = {}
+  local finished: { thread }? = nil
+
+  for _, active in targetShakes do
+    local pos, rot, isDone = active.shake:Update()
+
+    if active.timeline.halted then
+      isDone = true
+    end
+
+    if isDone then
+      active.done = true
+      finished = finished or {}
+      table.insert(finished :: { thread }, active.thread)
+
+      continue
+    end
+
+    table.insert(stillActive, active)
+
+    local target = active.target :: Instance
+
+    totals[target] = (totals[target] or CFrame.identity) * shake_target.offset(pos, rot)
+  end
+
+  targetShakes = stillActive
+
+  -- a target taken out of the place is left alone, rather than warned about
+  -- every frame until its shake ends
+  for target, total in totals do
+    if target.Parent ~= nil then
+      shake_target.place(target, total)
+    end
+  end
+
+  if next(totals) ~= nil then
+    liftAtHeartbeat()
+  end
+
+  wake(finished)
 end
 
 local function apply()
@@ -232,12 +324,28 @@ local function offer()
   wake(finished)
 end
 
+-- whether a shake still running moves `target`
+local function shaking(target: Instance): boolean
+  for _, active in targetShakes do
+    if active.target == target then
+      return true
+    end
+  end
+
+  return false
+end
+
 local function disconnectSteps()
   for _, step in steps do
     step:Disconnect()
   end
 
   table.clear(steps)
+
+  if afterHeartbeat ~= nil then
+    afterHeartbeat:Disconnect()
+    afterHeartbeat = nil
+  end
 end
 
 local play = {}
@@ -264,6 +372,7 @@ function play.init()
   table.insert(steps, scheduler.add("undo", undo, 0, nil, true))
   table.insert(steps, scheduler.add("compute", offer, math.huge, nil, true))
   table.insert(steps, scheduler.add("shake", apply, 0, nil, true))
+  table.insert(steps, scheduler.add("shake", shakeTargets, 0, nil, true))
 end
 
 local function quiet(hook: lifetime.WriteHook)
@@ -293,6 +402,7 @@ function play.deinit()
   -- a shake left here would be applied again, from where its clock stopped,
   -- by the next init
   table.clear(activeShakes)
+  table.clear(targetShakes)
   disconnectSteps()
 end
 
@@ -344,6 +454,23 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   shake.PositionInfluence = attrs.PositionInfluence
   shake.RotationInfluence = attrs.RotationInfluence
 
+  -- a target none of the kinds a shake moves shakes nothing, rather than
+  -- the camera its row was cleared to mean
+  local target: Instance? = attrs.Target
+
+  if target ~= nil and shake_target.kind(target) == nil then
+    return
+  end
+
+  -- where in its noise a shake on a target starts, drawn from the effect's
+  -- seed rather than the vendored module's own generator, so a sequencer's
+  -- scrub, which seeds the emit, shows the same shake at the same frame each
+  -- time. a camera shake plays only live and keeps the module's own draw
+  if target ~= nil then
+    const vendored: any = shake
+    vendored._timeOffset = lifetime.random(scope):NextNumber(-1e6, 1e6)
+  end
+
   local elapsed = 0
 
   shake.TimeFunction = function()
@@ -352,8 +479,9 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
   lifetime.wait(scope, attrs.EmitDelay)
 
-  -- only play shakes the view: a shake a scrub reaches does nothing
-  if stilled(scope.clock) then
+  -- only play shakes the view: a camera shake a scrub reaches does nothing.
+  -- one on a target shows where it has the target at the frame scrubbed to
+  if target == nil and stilled(scope.clock) then
     return
   end
 
@@ -368,20 +496,34 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   local active: Active = {
     shake = shake,
     ref = ref,
-    falloff = if attrs.FalloffEnabled then math.max(attrs.FalloffDistance, MIN_FALLOFF) else nil,
+    falloff = if attrs.FalloffEnabled and target == nil then math.max(attrs.FalloffDistance, MIN_FALLOFF) else nil,
     thread = coroutine.running(),
     timeline = scope.clock,
     done = false,
+    target = target,
   }
 
-  table.insert(activeShakes, active)
+  local list = if target ~= nil then targetShakes else activeShakes
 
-  -- a shake cleared before it is done stops with its effect
+  table.insert(list, active)
+
+  -- a shake cleared before it is done stops with its effect, and one on a
+  -- target that nothing else shakes leaves it where its own motion has it
   lifetime.hold(scope, function()
     local index = table.find(activeShakes, active)
 
     if index then
       table.remove(activeShakes, index)
+    end
+
+    index = table.find(targetShakes, active)
+
+    if index then
+      table.remove(targetShakes, index)
+    end
+
+    if target ~= nil and not shaking(target) then
+      shake_target.lift(target)
     end
   end)
 
