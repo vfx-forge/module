@@ -350,9 +350,10 @@ harness.suite(function()
       finish(fx)
     end)
 
-    -- the editor's Heartbeat, which the shake takes itself off in once the
-    -- frame is drawn, fired by hand
-    local function editorHeartbeat(): () -> ()
+    -- `body` run with the editor's Heartbeat, which the shake takes itself off
+    -- in once the frame is drawn, fired by hand. the mock and the shake go
+    -- even when an expect throws, so no later test runs on them
+    local function withEditorHeartbeat(body: (heartbeat: () -> ()) -> ())
       local pending: (() -> ())? = nil
 
       (RunService :: any).Heartbeat = {
@@ -367,7 +368,7 @@ harness.suite(function()
         end,
       }
 
-      return function()
+      local ok, err = pcall(body, function()
         local fn = pending
 
         pending = nil
@@ -375,60 +376,69 @@ harness.suite(function()
         if fn then
           fn()
         end
+      end);
+
+      (RunService :: any).Heartbeat = nil
+
+      if not ok then
+        camera_shake.deinit()
+        RunService.IsRunning = notRunning
+
+        error(err, 0)
       end
     end
 
     test("an editor shake leaves a rolled camera exactly where it found it", function()
-      local heartbeat = editorHeartbeat()
-      local rolled = CFrame.new(0, 5, 10) * CFrame.Angles(0.2, 0.5, math.rad(20))
+      withEditorHeartbeat(function(heartbeat: () -> ())
+        local rolled = CFrame.new(0, 5, 10) * CFrame.Angles(0.2, 0.5, math.rad(20))
 
-      start(notRunning)
-      camera.CFrame = rolled
+        start(notRunning)
+        camera.CFrame = rolled
 
-      local fx = shake(nil, 30)
-      local shook = false
+        local fx = shake(nil, 30)
+        local shook = false
 
-      for _ = 1, 40 do
-        scheduler.frame(0.1)
-        shook = shook or camera.CFrame ~= rolled
-        heartbeat()
+        for _ = 1, 40 do
+          scheduler.frame(0.1)
+          shook = shook or camera.CFrame ~= rolled
+          heartbeat()
 
+          expect(camera.CFrame == rolled).toBe(true)
+        end
+
+        finish(fx)
+
+        expect(shook).toBe(true)
         expect(camera.CFrame == rolled).toBe(true)
-      end
-
-      finish(fx)
-      RunService.Heartbeat = nil
-
-      expect(shook).toBe(true)
-      expect(camera.CFrame == rolled).toBe(true)
+      end)
     end)
 
     test("an editor camera placed in Heartbeat each frame is shaken from there and kept once the shake ends", function()
-      local heartbeat = editorHeartbeat()
-      local placed = CFrame.new(4, 2, 1) * CFrame.Angles(0.1, 0.3, math.rad(15))
+      withEditorHeartbeat(function(heartbeat: () -> ())
+        local placed = CFrame.new(4, 2, 1) * CFrame.Angles(0.1, 0.3, math.rad(15))
 
-      start(notRunning)
-      camera.CFrame = placed
-
-      local fx = shake(nil, 30)
-
-      for _ = 1, 40 do
-        scheduler.frame(0.1)
-        heartbeat()
-
-        expect(camera.CFrame == placed).toBe(true)
-
+        start(notRunning)
         camera.CFrame = placed
-      end
 
-      scheduler.frame(0.1)
+        local fx = shake(nil, 30)
 
-      local after = camera.CFrame
+        for _ = 1, 40 do
+          scheduler.frame(0.1)
+          heartbeat()
 
-      finish(fx)
-      RunService.Heartbeat = nil
+          expect(camera.CFrame == placed).toBe(true)
 
-      expect(after == placed).toBe(true)
+          camera.CFrame = placed
+        end
+
+        scheduler.frame(0.1)
+
+        local after = camera.CFrame
+
+        finish(fx)
+
+        expect(after == placed).toBe(true)
+      end)
     end)
 
     -- each copy undoes on its own scheduler at First and shakes at Last + 1,
