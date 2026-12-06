@@ -1409,6 +1409,129 @@ harness.suite(function()
     end)
   end)
 
+  harness.describe("an export's copy of a custom effect", function()
+    -- a tagged module's key as the watcher hands it, marked when it is a copy
+    local function keyOf(name: string, copy: boolean): Instance
+      local module = harness.make("ModuleScript")
+
+      module.Name = name
+
+      if copy then
+        module:SetAttribute(custom.COPY, true)
+      end
+
+      return module
+    end
+
+    -- an effect whose unload counts into `log`
+    local function counted(name: string, log: { string })
+      return effect({
+        display = { name = name },
+        unload = function()
+          table.insert(log, name)
+        end,
+      })
+    end
+
+    test("steps aside silently for the original, whichever loads first, and takes over when it goes", function()
+      fresh()
+
+      local log = {}
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      local ok, found = custom.add(original, counted("Original", log), "ReplicatedStorage.VFXForge.Effects.Fade")
+
+      expect(ok).toBe(true)
+
+      ok, found = custom.add(copy, counted("Copy", log), "ReplicatedStorage.Export.Code.Fade")
+
+      expect(ok).toBe(true)
+      expect(found).toEqual({})
+      expect(registry.get("my_effect").display.name).toBe("Original")
+      expect(custom.get(copy)).toBe(nil)
+
+      custom.remove(original)
+
+      expect(registry.get("my_effect").display.name).toBe("Copy")
+      expect(custom.get(copy)).toBe(registry.get("my_effect"))
+      expect(log).toEqual({ "Original" })
+
+      -- the original back, after its copy, takes the id from it
+      ok, found = custom.add(original, counted("Original", log), "ReplicatedStorage.VFXForge.Effects.Fade")
+
+      expect(ok).toBe(true)
+      expect(found).toEqual({})
+      expect(registry.get("my_effect").display.name).toBe("Original")
+      expect(log).toEqual({ "Original" })
+
+      custom.remove(copy)
+
+      expect(registry.get("my_effect").display.name).toBe("Original")
+      expect(log).toEqual({ "Original", "Copy" })
+
+      custom.remove(original)
+
+      expect(registry.get("my_effect")).toBe(nil)
+    end)
+
+    test("a copy alone registers, and a second copy of it waits", function()
+      fresh()
+
+      local first = keyOf("Fade", true)
+      local second = keyOf("Fade", true)
+
+      expect((custom.add(first, effect({ display = { name = "First" } }), "A.Code.Fade"))).toBe(true)
+
+      local ok, found = custom.add(second, effect({ display = { name = "Second" } }), "B.Code.Fade")
+
+      expect(ok).toBe(true)
+      expect(found).toEqual({})
+      expect(registry.get("my_effect").display.name).toBe("First")
+
+      custom.remove(first)
+
+      expect(registry.get("my_effect").display.name).toBe("Second")
+    end)
+
+    test("two originals still refuse each other, and a copy never takes a built-in's id", function()
+      fresh()
+      builtins()
+
+      expect((custom.add(keyOf("A", false), effect(), "ReplicatedStorage.A"))).toBe(true)
+
+      local ok, found = custom.add(keyOf("B", false), effect({ classifier = "Folder.Other" }), "ReplicatedStorage.B")
+
+      expect(ok).toBe(false)
+      expect(found).toEqual({ "the id my_effect is already claimed by ReplicatedStorage.A" })
+
+      ok, found =
+        custom.add(keyOf("Beam", true), effect({ id = "beam", classifier = "Folder.Beamish" }), "Export.Code.Beam")
+
+      expect(ok).toBe(false)
+      expect(found).toEqual({ "beam is a built-in effect's id" })
+    end)
+
+    test("a waiting copy edited to an id of its own registers it", function()
+      fresh()
+
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      custom.add(original, effect(), "ReplicatedStorage.Fade")
+      custom.add(copy, effect(), "Export.Code.Fade")
+
+      local ok = custom.add(copy, effect({ id = "other", classifier = "Folder.Other" }), "Export.Code.Fade")
+
+      expect(ok).toBe(true)
+      expect(registry.get("other") ~= nil).toBe(true)
+
+      custom.remove(original)
+
+      expect(registry.get("my_effect")).toBe(nil)
+    end)
+  end)
+
   harness.describe("classifying a custom effect's instance", function()
     test("a tagged part with Enabled set is the custom effect's, not screen's, in of and scan", function()
       fresh()

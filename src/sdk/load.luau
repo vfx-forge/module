@@ -875,12 +875,13 @@ local function tagsOf(compound: string): { string }
   return out
 end
 
--- why the classifier could match an instance another effect plays, or nil
-function load.overlap(classifier: string, except: any?): string?
+-- why the classifier could match an instance another effect plays, or nil.
+-- `except` are modules the caller is about to take out or stand beside
+function load.overlap(classifier: string, except: { any }?): string?
   local others = {}
 
   for _, module in registry.list() do
-    if module ~= except then
+    if not table.find(except or {}, module) then
       table.insert(others, module)
     end
   end
@@ -915,11 +916,12 @@ end
 -- the effect module the runtime registers for what a tagged module returned,
 -- or nil and every reason it was refused, and the unload it held when load
 -- read it, which the caller calls in place of reading the author's table
--- again, refused or not. `path` names the module in a reason, `except` is the
--- version it replaces, whose id and classifier are free, and `alias` the name
+-- again, refused or not. `path` names the module in a reason, `except` are the
+-- modules whose classifiers it may share (the version it replaces, or the one
+-- a copy stands beside), and `alias` the name
 -- its source runs under when that is not `path`, which its reported failures
 -- name as `path` instead
-function load.assemble(author: any, path: string, except: any?, alias: string?): (any?, { string }, (() -> ())?)
+function load.assemble(author: any, path: string, except: { any }?, alias: string?): (any?, { string }, (() -> ())?)
   if type(author) ~= "table" then
     return nil, { `{path} answers a {typeof(author)}, not an effect table` }
   end
