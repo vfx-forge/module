@@ -43,9 +43,16 @@ type Step = Handle & {
   depth: number,
   home: Slots,
 
-  -- until the first run of a step added between global frames: the frame
-  -- before it, and the real seconds after that frame began it was added at
+  -- a step added between global frames, until it has run in the frame
+  -- after: the frame its stamp was taken in, and the real seconds after
+  -- that frame began
   born: number?,
+  lag: number,
+}
+
+-- when a step added now counts its first frame from
+export type Stamp = {
+  born: number,
   lag: number,
 }
 
@@ -174,6 +181,10 @@ local stopped = false
 local frames = 0
 local began = 0
 
+-- the stamp every step added takes in place of its own, while an emit
+-- dispatches
+local pinned: Stamp? = nil
+
 -- the pass in progress, kept out here so a throw can re-enter it one step
 -- after the thrower. a step must not yield: one that does leaves the pass
 -- open, and every frame until it resumes is skipped rather than let run over
@@ -197,14 +208,27 @@ end)
 
 -- the first delta of a step added between global frames is only the time
 -- since it was added, so a stall before an emit never reaches what the emit
--- started: the frame's less its lag, and none in the frame it was added in,
--- between its halves
-local function firstDelta(step: Step, deltaTime: number)
-  local lag = if step.born == frames then deltaTime else step.lag
+-- started: none in the frame it was added in, between its halves, the
+-- frame's less its lag in the one after, and the whole of any later one
+const function firstDelta(step: Step, deltaTime: number)
+  const born = step.born :: number
+
+  if born == frames then
+    return 0
+  end
 
   step.born = nil
 
-  return if lag < deltaTime then deltaTime - lag else 0
+  if born + 1 < frames then
+    return deltaTime
+  end
+
+  return if step.lag < deltaTime then deltaTime - step.lag else 0
+end
+
+-- the real seconds since the global frame began
+const function lagNow()
+  return math.max(scheduler.engine.now() - began, 0)
 end
 
 -- the pass is read into locals, and written back before each step runs so a
@@ -476,12 +500,18 @@ function scheduler.add(
 
   bind()
 
-  -- one added in a pass of the global frame keeps that frame's timing, and
   -- one kept for the session is the runtime's own frame work, some of it
   -- timing the engine's frame and none of it started by an emit
-  if not step.survives and not (passing and home == slots) then
+  if step.survives then
+    return step
+  end
+
+  if pinned ~= nil then
+    step.born = pinned.born
+    step.lag = pinned.lag
+  elseif not stopped and not (passing and home == slots) then
     step.born = frames
-    step.lag = scheduler.lag()
+    step.lag = lagNow()
   end
 
   return step
@@ -662,14 +692,31 @@ function scheduler.inPass()
   return passing and coroutine.running() == passer
 end
 
--- the real seconds since the global frame began, outside a pass of it: what
--- a step or an emit started now leaves out of its first frame. in a pass, 0
-function scheduler.lag()
-  if passing and home == slots then
-    return 0
+-- what a step added now, or an emit started now, leaves out of its first
+-- frame: the real seconds since the global frame began, or the stamp pinned.
+-- none in a pass of that frame, which keeps the frame's timing, or while the
+-- scheduler is stopped, whose frames, if any, are stepped by hand
+function scheduler.stamp(): Stamp?
+  if pinned ~= nil then
+    return pinned
   end
 
-  return math.max(scheduler.engine.now() - began, 0)
+  if stopped or (passing and home == slots) then
+    return nil
+  end
+
+  return { born = frames, lag = lagNow() }
+end
+
+-- every step added from here on takes `stamp` as its own, so the layers of
+-- one emit start from the same moment however long each took to start and
+-- whenever a budget let it; answers the pin it replaced, to be put back
+function scheduler.pin(stamp: Stamp?): Stamp?
+  const previous = pinned
+
+  pinned = stamp
+
+  return previous
 end
 
 function scheduler.frame(deltaTime: number)

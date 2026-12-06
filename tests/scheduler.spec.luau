@@ -279,8 +279,8 @@ harness.suite(function()
   harness.describe("a step's first frame", function()
     test("a step added after a stall counts only the time since, and one already running the whole frame", function()
       harness.realTime(function(at: (seconds: number) -> ())
-        local running, added = {}, {}
-        local before = scheduler.add("compute", function(deltaTime: number)
+        const running, added = {}, {}
+        const before = scheduler.add("compute", function(deltaTime: number)
           table.insert(running, deltaTime)
         end)
 
@@ -289,7 +289,7 @@ harness.suite(function()
         -- a script holds the frame up for 1.25 s, then emits
         at(1.25)
 
-        local after = scheduler.add("compute", function(deltaTime: number)
+        const after = scheduler.add("compute", function(deltaTime: number)
           table.insert(added, deltaTime)
         end)
 
@@ -306,8 +306,8 @@ harness.suite(function()
 
     test("a wait started after a stall runs its whole length after it", function()
       harness.realTime(function(at: (seconds: number) -> ())
-        local log = {}
-        local fx = lifetime.effect(lifetime.emit(nil), 0, nil)
+        const log = {}
+        const fx = lifetime.effect(lifetime.emit(nil), 0, nil)
 
         scheduler.frame(0.25)
         at(1.5)
@@ -330,10 +330,10 @@ harness.suite(function()
 
     test("on a slowed clock, and beside a reel, the time since the add is what is scaled", function()
       harness.realTime(function(at: (seconds: number) -> ())
-        local emit = lifetime.emit(nil)
-        local fx = lifetime.effect(emit, 0, nil)
-        local reel = scheduler.reel()
-        local seen = {}
+        const emit = lifetime.emit(nil)
+        const fx = lifetime.effect(emit, 0, nil)
+        const reel = scheduler.reel()
+        const seen = {}
 
         clock.setSpeed(fx.clock, 0.5)
         scheduler.frame(0.25)
@@ -356,11 +356,11 @@ harness.suite(function()
 
     test("a step added in a pass, one kept for the session and one in a reel get the whole delta", function()
       harness.realTime(function(at: (seconds: number) -> ())
-        local reel = scheduler.reel()
-        local seen = {}
-        local handles = {}
+        const reel = scheduler.reel()
+        const seen = {}
+        const handles = {}
 
-        local function into(name: string)
+        const function into(name: string)
           return function(deltaTime: number)
             table.insert(seen, `{name} {deltaTime}`)
           end
@@ -392,6 +392,49 @@ harness.suite(function()
         reel.destroy()
 
         expect(seen).toEqual({ "kept 1.25", "nested 1.25", "reeled 0.5" })
+      end)
+    end)
+
+    test("a step added between a frame's halves runs none of it, then the next frame less its lag", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        const seen = {}
+
+        scheduler.compute(0.25)
+        at(0.125)
+
+        const handle = scheduler.add("follow", function(deltaTime: number)
+          table.insert(seen, deltaTime)
+        end)
+
+        scheduler.late(0.25)
+        at(0.25)
+        scheduler.frame(0.25)
+        at(0.5)
+        scheduler.frame(0.25)
+        handle:Disconnect()
+
+        expect(seen).toEqual({ 0, 0.125, 0.25 })
+      end)
+    end)
+
+    test("a stopped scheduler stepped by hand hands a step the whole delta however long it stood", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        const seen = {}
+
+        scheduler.stop()
+        scheduler.frame(0.25)
+        at(5)
+
+        const handle = scheduler.add("compute", function(deltaTime: number)
+          table.insert(seen, deltaTime)
+        end)
+
+        at(5.25)
+        scheduler.frame(0.25)
+        handle:Disconnect()
+        scheduler.start()
+
+        expect(seen).toEqual({ 0.25 })
       end)
     end)
   end)

@@ -375,9 +375,9 @@ end
 -- added between them gets the next frame's whole delta; harness.realTime
 -- moves it. required only once the warn hook is in place, since the scheduler
 -- pulls in the logger
-local scheduler = require("@mod/scheduler")
+const scheduler = require("@mod/scheduler")
 
-local function still()
+const function still()
   return 0
 end
 
@@ -660,7 +660,7 @@ function harness.realTime(fn: (at: (seconds: number) -> ()) -> ())
     return now
   end
 
-  local ok, err = pcall(fn, function(seconds: number)
+  const ok, err = pcall(fn, function(seconds: number)
     now = seconds
   end)
 

@@ -56,10 +56,10 @@ end
 
 -- where an emit's time starts: outside a reel, past the real time of the
 -- frame's gap it was made in, which its steps leave out of their first frame
-local function bornOf(emit: lifetime.emit): number
-  local reel = emit.clock.reel
+const function bornOf(emit: lifetime.emit, stamp: scheduler.Stamp?)
+  const reel = emit.clock.reel
 
-  return if reel ~= nil then reel.now else scheduler.now + scheduler.lag()
+  return if reel ~= nil then reel.now elseif stamp ~= nil then scheduler.now + stamp.lag else scheduler.now
 end
 
 local EMPTY_ENV: types.EmitEnv = {
@@ -264,10 +264,10 @@ local ENV = {
   end,
 }
 
-local function envOf(emit: lifetime.emit): types.EmitEnv
+local function envOf(emit: lifetime.emit, born: number): types.EmitEnv
   local env = {
     [EMIT] = emit,
-    [BORN] = bornOf(emit),
+    [BORN] = born,
 
     -- a closure rather than a method, so `env.Clear()` with no self keeps
     -- working as it always has
@@ -486,20 +486,28 @@ type Job = { obj: Instance, depth: number, effect: registry.Module? }
 -- the emit stays open until the last has. with no budget they all run here,
 -- as they do under a reel, whose frames are run by hand: a budget spent on
 -- wall time would split them differently on every run
+-- every job starts under the emit's stamp, so each counts its first frame
+-- from the moment of the emit however long the jobs before it took and
+-- whenever the budget let it start
 local function start(
   emit: lifetime.emit,
   depth: number,
   jobs: { Job },
   shared: reader.Shared,
   placement: Placement?,
-  budget: number?
+  budget: number?,
+  stamp: scheduler.Stamp?
 )
   local limit = if emit.clock.reel ~= nil then 0 elseif budget ~= nil then budget else effects.budget
 
   if limit == nil or limit <= 0 then
+    const previous = scheduler.pin(stamp)
+
     for _, job in jobs do
       dispatchInto(emit, job.obj, job.depth, job.effect, shared, placement)
     end
+
+    scheduler.pin(previous)
 
     return
   end
@@ -513,8 +521,10 @@ local function start(
       end
 
       local began = os.clock()
+      const previous = scheduler.pin(stamp)
 
       dispatchInto(emit, job.obj, job.depth, job.effect, shared, placement)
+      scheduler.pin(previous)
       spent += os.clock() - began
     end
   end)
@@ -583,6 +593,7 @@ local function emitInto(
   from: string,
   budget: number?,
   plain: boolean,
+  stamp: scheduler.Stamp?,
   ...: Instance
 )
   local shared: reader.Shared = { unc = {}, ref = {}, held = {}, plain = plain }
@@ -623,7 +634,7 @@ local function emitInto(
     end
   end
 
-  start(emit, depth, jobs, shared, placement, budget)
+  start(emit, depth, jobs, shared, placement, budget, stamp)
 end
 
 -- the region a controller scales and the key it scales with, handed to it
@@ -689,9 +700,14 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
     return EMPTY_ENV
   end
 
+  -- taken before anything is scanned or started, so neither the emit's own
+  -- start nor a slow layer moves where its time begins
+  const stamp = scheduler.stamp()
+
   local count = select("#", ...)
   local last = if count > 0 then select(count, ...) else nil
   local emit
+  local born
 
   -- an options table ends the instances, told apart by being a table
   if type(last) == "table" then
@@ -700,10 +716,12 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
     -- a reel wins over a clock
     emit = lifetime.emit(nil, if reel ~= nil then reel.clock else timeline, seed)
     emit.priority = priority or 0
-    emitInto(emit, depth, nil, "", budget, true, table.unpack({ ... }, 1, count - 1))
+    born = bornOf(emit, stamp)
+    emitInto(emit, depth, nil, "", budget, true, stamp, table.unpack({ ... }, 1, count - 1))
   else
     emit = lifetime.emit(nil)
-    emitInto(emit, depth, nil, "", nil, true, ...)
+    born = bornOf(emit, stamp)
+    emitInto(emit, depth, nil, "", nil, true, stamp, ...)
   end
 
   lifetime.seal(emit)
@@ -712,7 +730,7 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
     LIVE[emit] = true
   end
 
-  return envOf(emit)
+  return envOf(emit, born)
 end
 
 function effects.prepareEmitFolder(obj: Instance, folderName: string, scope: types.scope): Folder?
@@ -780,7 +798,7 @@ local function emitChildren(
   end
 
   if #children > 0 then
-    emitInto(emit, depth, parentScope, from, nil, false, table.unpack(children))
+    emitInto(emit, depth, parentScope, from, nil, false, scheduler.stamp(), table.unpack(children))
   end
 
   lifetime.seal(emit)

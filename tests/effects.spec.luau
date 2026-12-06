@@ -378,8 +378,8 @@ harness.suite(function()
 
     test("GetTime and the emit's waits leave out a stall just before the emit", function()
       harness.realTime(function(at: (seconds: number) -> ())
-        local built = fresh()
-        local log = {}
+        const built = fresh()
+        const log = {}
 
         registry.register(module("waits", "Folder", function(ctx: any)
           lifetime.wait(ctx.scope, 0.5)
@@ -390,7 +390,7 @@ harness.suite(function()
         scheduler.frame(0.25)
         at(1)
 
-        local env = effects.emit(0, harness.make("Folder"))
+        const env = effects.emit(0, harness.make("Folder"))
 
         at(1.25)
         scheduler.frame(1.25)
@@ -403,6 +403,75 @@ harness.suite(function()
 
         expect(math.abs(env:GetTime() - 0.5) < 1e-9).toBe(true)
         expect(log).toEqual({ "waited" })
+
+        env:Clear()
+        built.restore()
+      end)
+    end)
+
+    test("every layer of an emit a budget splits, and its GetTime, start from the emit after a stall", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        const built = fresh()
+        const seen = {}
+        const budget = effects.budget
+        const a = harness.make("Folder")
+        const b = harness.make("Folder")
+
+        a.Name = "a"
+        b.Name = "b"
+        registry.register(module("counts", "Folder", counting(seen)))
+
+        scheduler.frame(0.25)
+        at(1)
+
+        effects.budget = 1e-9
+
+        const env = effects.emit(0, a, b)
+
+        effects.budget = budget
+
+        expect(seen).toEqual({ a = 0 })
+
+        at(1.25)
+        scheduler.frame(1.25)
+
+        expect(seen).toEqual({ a = 0.25, b = 0.25 })
+        expect(math.abs(env:GetTime() - 0.25) < 1e-9).toBe(true)
+
+        env:Clear()
+        built.restore()
+      end)
+    end)
+
+    test("a slow layer moves neither the layers after it nor GetTime", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        const built = fresh()
+        const seen = {}
+        const count = counting(seen)
+        const a = harness.make("Folder")
+        const b = harness.make("Folder")
+
+        a.Name = "a"
+        b.Name = "b"
+
+        registry.register(module("counts", "Folder", function(ctx: any)
+          if ctx.ref.Name == "a" then
+            at(1.125)
+          end
+
+          count(ctx)
+        end))
+
+        scheduler.frame(0.25)
+        at(1)
+
+        const env = effects.emit(0, a, b, { budget = 0 })
+
+        at(1.25)
+        scheduler.frame(1.25)
+
+        expect(seen).toEqual({ a = 0.25, b = 0.25 })
+        expect(math.abs(env:GetTime() - 0.25) < 1e-9).toBe(true)
 
         env:Clear()
         built.restore()
