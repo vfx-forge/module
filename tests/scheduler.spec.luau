@@ -431,6 +431,62 @@ harness.suite(function()
       expect(scheduler.stamp() == stamp).toBe(false)
     end)
 
+    test("pins that end out of order across a yield leave none standing, and a frame drops one left open", function()
+      const first = { born = 0, lag = 0, at = 0 }
+      const second = { born = 0, lag = 0, at = 0 }
+      const third = { born = 0, lag = 0, at = 0 }
+
+      const function held(stamp: scheduler.Stamp)
+        return coroutine.create(function()
+          scheduler.pinning(stamp, function()
+            coroutine.yield()
+          end)
+        end)
+      end
+
+      const function standing()
+        const stamp = scheduler.stamp()
+
+        return if stamp == first
+          then "first"
+          elseif stamp == second then "second"
+          elseif stamp == third then "third"
+          else nil
+      end
+
+      const a = held(first)
+      const c = held(third)
+      local inside = nil
+
+      coroutine.resume(a)
+      scheduler.pinning(second, function()
+        inside = standing()
+      end)
+
+      expect(inside).toBe("second")
+      expect(standing()).toBe("first")
+
+      coroutine.resume(c)
+      coroutine.resume(a)
+
+      expect(standing()).toBe("third")
+
+      coroutine.resume(c)
+
+      expect(standing()).toBe(nil)
+
+      const d = held(first)
+
+      coroutine.resume(d)
+      scheduler.frame(0)
+
+      expect(standing()).toBe(nil)
+
+      coroutine.resume(d)
+
+      expect(standing()).toBe(nil)
+    end)
+
     test("a stopped scheduler stepped by hand hands a step the whole delta however long it stood", function()
       harness.realTime(function(at: (seconds: number) -> ())
         const seen = {}

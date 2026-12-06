@@ -185,8 +185,11 @@ local frames = 0
 local began = 0
 
 -- the stamp every step added takes in place of its own, while an emit
--- dispatches
+-- dispatches: the top of the pins standing, each held by a call of
+-- `scheduler.pinning`, NONE for one that pinned nothing
 local pinned: Stamp? = nil
+local pins: { any } = {}
+const NONE = table.freeze({})
 
 -- the pass in progress, kept out here so a throw can re-enter it one step
 -- after the thrower. a step must not yield: one that does leaves the pass
@@ -669,6 +672,13 @@ function scheduler.compute(deltaTime: number)
     scheduler.now += deltaTime
     frames += 1
     began = scheduler.engine.now()
+
+    -- only a call that yielded can leave a pin standing between frames
+    if #pins > 0 then
+      table.clear(pins)
+      pinned = nil
+    end
+
     clock.tick()
   end
 
@@ -717,25 +727,44 @@ end
 -- takes it
 scheduler.WHOLE = table.freeze({ born = -math.huge, lag = 0, at = 0 }) :: Stamp
 
--- fn called with `stamp` pinned, answering what fn answers: every step added
--- meanwhile, in a pass or out of one, takes it as its own. the pin it replaced
--- is back once fn ends, whether or not it threw. a step added after fn has
--- yielded is out of the pin and takes a stamp of its own, and a thread fn
--- wakes at once runs inside it
-function scheduler.pinning<A..., R...>(stamp: Stamp?, fn: (A...) -> R..., ...: A...): R...
-  const previous = pinned
-
-  pinned = stamp
-
-  const result = table.pack(pcall(fn, ...))
-
-  pinned = previous
-
-  if not result[1] then
-    error(result[2], 0)
+-- a call of `scheduler.pinning` ended: its own pin taken off, wherever it
+-- stands, and the pin below the top made current, whether or not fn threw
+local function unpin(entry: any, ok: boolean, ...: any)
+  for i = #pins, 1, -1 do
+    if pins[i] == entry then
+      table.remove(pins, i)
+      break
+    end
   end
 
-  return table.unpack(result, 2, result.n)
+  const top = pins[#pins]
+
+  pinned = if top == nil or top == NONE then nil else top
+
+  if not ok then
+    error((...), 0)
+  end
+
+  return ...
+end
+
+-- fn called with `stamp` pinned, answering what fn answers: every step added
+-- meanwhile, in a pass or out of one, takes it as its own, and so does a
+-- thread fn wakes at once. the pin holds until fn returns or throws, across
+-- any yield of fn itself, so a call that yielded leaves it on whatever runs
+-- meanwhile; none of the runtime's do, since a layer's body runs on a thread
+-- `lifetime.run` spawns and its first yield hands back to the dispatch, and a
+-- step a layer adds after that takes its own stamp, or the pin of a call
+-- running when it resumes. pins stack, each call taking only its own off, so
+-- calls that end out of order leave none behind, and any still standing as a
+-- global frame begins are dropped
+function scheduler.pinning<A..., R...>(stamp: Stamp?, fn: (A...) -> R..., ...: A...): R...
+  const entry = stamp or NONE
+
+  table.insert(pins, entry)
+  pinned = stamp
+
+  return unpin(entry, pcall(fn, ...))
 end
 
 function scheduler.frame(deltaTime: number)
