@@ -40,8 +40,13 @@ export type Options = {
   modes: boolean?,
   -- an unset change duration is the piece's own, not the row's default
   ownDefault: boolean?,
-  -- draws the random starts
-  rng: { NextNumber: (self: any) -> number }?,
+  -- draws the random starts, and every row the piece reads, in place of the
+  -- effect's own generator
+  rng: Random?,
+  -- the piece's own draws of the ranged DestroyDelay and FlipbookChangeDuration
+  -- rows, in place of the one the emit's read drew
+  destroyDelay: number?,
+  changeDuration: number?,
   -- the piece moves through states that set its decals' transparency and
   -- glow and its surface, so no row tweens them
   stated: boolean?,
@@ -61,12 +66,12 @@ export type Look = {
 }
 
 -- a decal's own glow rows, which the decal's card writes on the decal
-const function glowStrength(scope: lifetime.effect, decal: Decal, duration: number)
+const function glowStrength(decal: Decal, duration: number, random: Random)
   const rest = attr.get(decal, "GlowStrength", 1, true, function(v)
     return if type(v) == "number" then math.max(v, 0) else 1
   end)
 
-  return mods.track(decal, "attribute", "GlowStrength", rest, duration, nil, nil, nil, lifetime.random(scope))
+  return mods.track(decal, "attribute", "GlowStrength", rest, duration, nil, nil, nil, random)
 end
 
 -- a track played on its own span, written once when it never moves
@@ -84,12 +89,19 @@ end
 -- modifiers, times the strength when it glows by its color. never clamped, so
 -- a strength past 1 brightens it past white. the mesh claims Color3 on its
 -- decal in every glow mode, so this is its one writer
-const function decalColor(scope: lifetime.effect, decal: Decal, twin: Color3, duration: number, glows: boolean)
+const function decalColor(
+  scope: lifetime.effect,
+  decal: Decal,
+  twin: Color3,
+  duration: number,
+  glows: boolean,
+  random: Random
+)
   const rest = decal.Color3
   const blends = rest ~= twin
   const eased = curve.new(duration, attr.get(decal, "Color_Curve", utility.default_bezier, true))
-  const tinted = mods.track(decal, "property", "Color3", rest, duration, nil, nil, nil, lifetime.random(scope))
-  const strength = if glows then glowStrength(scope, decal, duration) else nil
+  const tinted = mods.track(decal, "property", "Color3", rest, duration, nil, nil, nil, random)
+  const strength = if glows then glowStrength(decal, duration, random) else nil
 
   const function at(elapsed: number)
     const alpha = if duration > 0 then eased:at(math.min(elapsed / duration, 1)) else 1
@@ -126,16 +138,16 @@ const function decalColor(scope: lifetime.effect, decal: Decal, twin: Color3, du
   end)
 end
 
-const function emissiveGlow(scope: lifetime.effect, decal: Decal, duration: number)
+const function emissiveGlow(scope: lifetime.effect, decal: Decal, duration: number, random: Random)
   const rest = attr.get(decal, "GlowTint", WHITE, true, function(v)
     return if typeof(v) == "Color3" then v else WHITE
   end)
 
-  play(scope, glowStrength(scope, decal, duration), function(v: number)
+  play(scope, glowStrength(decal, duration, random), function(v: number)
     decal.EmissiveStrength = math.max(v, 0)
   end)
 
-  const tint = mods.track(decal, "attribute", "GlowTint", rest, duration, nil, nil, nil, lifetime.random(scope))
+  const tint = mods.track(decal, "attribute", "GlowTint", rest, duration, nil, nil, nil, random)
 
   play(scope, tint, function(v: Color3)
     decal.EmissiveTint = v
@@ -162,8 +174,9 @@ function common.start(
   const modes = opts ~= nil and opts.modes == true
   const rng = if opts then opts.rng else nil
   const stated = opts ~= nil and opts.stated == true
+  const random = if rng ~= nil then rng else lifetime.random(scope)
 
-  const destroyDelay = attrs.DestroyDelay or 0
+  const destroyDelay = if opts and opts.destroyDelay ~= nil then opts.destroyDelay else attrs.DestroyDelay or 0
 
   const legacy_isFlipbook = attrs.Flipbook
   const legacy_flipbookFadeOffset = attrs.FlipbookFadeOffset or 0
@@ -385,6 +398,7 @@ function common.start(
         and attr.get(owner, "FlipbookChangeDuration", nil, true) == nil
         and attr.get(owner, "Flipbook_Change_Duration", nil, true) == nil
       then duration
+      elseif opts and opts.changeDuration ~= nil then opts.changeDuration
       else attrs.FlipbookChangeDuration
 
     if looped then
@@ -401,7 +415,7 @@ function common.start(
       tween.play(scope, curve.new(changeDuration, attrs.FlipbookChangeCurve), write)
     end
 
-    const fade = attrs.FrameTransparency(nil, duration)
+    const fade = attrs.FrameTransparency(nil, duration, nil, random)
 
     -- a fade at rest leaves every decal frame at its own transparency
     if fade.animated or fade.at(0) ~= 0 then
@@ -446,9 +460,9 @@ function common.start(
   end
 
   const function glow()
-    const strength = attrs.EmissiveStrength(nil, duration)
-    const tint = attrs.EmissiveTint(nil, duration)
-    const surfaceColor = attrs.SurfaceColor(nil, duration)
+    const strength = attrs.EmissiveStrength(nil, duration, nil, random)
+    const tint = attrs.EmissiveTint(nil, duration, nil, random)
+    const surfaceColor = attrs.SurfaceColor(nil, duration, nil, random)
 
     -- a glow at rest writes nothing, so every material keeps its own
     if
@@ -539,17 +553,8 @@ function common.start(
       const decalET = if attrs.DecalEndTransparency ~= nil then legacy_decalET else decalST
       -- the states set a stated piece's decals, transparency and glow
       if not stated then
-        const decalTp = mods.track(
-          from,
-          "attribute",
-          "Transparency",
-          mods.ramp(decalST, decalET),
-          duration,
-          nil,
-          nil,
-          nil,
-          lifetime.random(scope)
-        )
+        const decalTp =
+          mods.track(from, "attribute", "Transparency", mods.ramp(decalST, decalET), duration, nil, nil, nil, random)
 
         decal.Transparency = decalTp.at(0)
 
@@ -569,11 +574,11 @@ function common.start(
         const animated = emitters.animated(decal)
 
         if first and not (animated ~= nil and animated.Color3) then
-          decalColor(scope, decal, to.Color3, duration, glowMode == "Color")
+          decalColor(scope, decal, to.Color3, duration, glowMode == "Color", random)
         end
 
         if glowMode == "Emissive" and first then
-          emissiveGlow(scope, decal, duration)
+          emissiveGlow(scope, decal, duration, random)
         end
       end
 
@@ -625,7 +630,7 @@ function common.start(
   function look.play()
     -- a caller without the row writes the piece's transparency itself
     if attrs.PartTransparency ~= nil then
-      tween.drive(scope, attrs.PartTransparency(nil, duration), function(v: number)
+      tween.drive(scope, attrs.PartTransparency(nil, duration, nil, random), function(v: number)
         piece.Transparency = v
       end)
     end

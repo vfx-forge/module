@@ -2590,6 +2590,139 @@ harness.suite(function()
       end)
     end)
 
+    test("a piece draws the same from its emit's seed whatever the pieces before it drew", function()
+      staged(function()
+        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+        const part = template(parent, { EmitCount = 2, Speed = STILL, Lifetime = NumberRange.new(1, 1) })
+        const clear, opaque = value_curve.flat(0, 1), value_curve.flat(1, 1)
+
+        randomized(part, "Transparency", value_curve.encode(clear), value_curve.encode(opaque))
+
+        const function drawn(): { number }
+          const seen = {}
+
+          spawning(function(spawned)
+            const env = effects.emit(0, part, { seed = 7 })
+
+            for i, piece in spawned do
+              seen[i] = piece.Transparency
+            end
+
+            env:Clear()
+          end)
+
+          return seen
+        end
+
+        const alone = drawn()
+
+        -- a randomizer the first piece draws after its Transparency, and the
+        -- read of the emit draws too
+        randomized(part, "RotSpeed", Vector3.zero, Vector3.new(90, 90, 90))
+
+        const beside = drawn()
+
+        expect(#alone).toBe(2)
+        expect(math.abs(alone[1] - alone[2]) > EPSILON).toBe(true)
+        expect(beside).toEqual(alone)
+        expect(drawn()).toEqual(alone)
+      end)
+    end)
+
+    test("a DestroyDelay range draws for each piece of an emit", function()
+      staged(function()
+        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+        const part = template(parent, {
+          EmitCount = 2,
+          Speed = STILL,
+          Lifetime = NumberRange.new(1, 1),
+          DestroyDelay = 0,
+          DestroyDelayMax = 2,
+        })
+
+        spawning(function(spawned)
+          const env = effects.emit(0, part, { seed = 7 })
+          const gone = {}
+
+          for frame = 1, 200 do
+            frames(1)
+
+            for i, piece in spawned do
+              if gone[i] == nil and piece.Parent == nil then
+                gone[i] = frame
+              end
+            end
+          end
+
+          expect(#spawned).toBe(2)
+          expect(gone[1] ~= nil and gone[2] ~= nil).toBe(true)
+          expect(math.abs(gone[1] - gone[2]) > 2).toBe(true)
+
+          for _, frame in gone do
+            expect(frame >= 59 and frame <= 182).toBe(true)
+          end
+
+          env:Clear()
+        end)
+      end)
+    end)
+
+    test("one randomizer feeding both ends of a row holds each piece at its own draw", function()
+      staged(function(fake)
+        const part = attached({
+          EmitCount = 2,
+          Speed = STILL,
+          Lifetime = NumberRange.new(4, 4),
+          Force = "Orbit",
+          OrbitSpin = 0.5,
+          OrbitCapture = 20,
+        })
+        const center = Vector3.new(1, 12, 3)
+        const fed = { t = "feed", ref = "r1" }
+        const queue = {
+          { kind = "randomizer", chain = false, id = "r1", start = value.lit(2), finish = value.lit(10) },
+          { kind = "tween", chain = false, start = fed, finish = fed },
+        }
+
+        part:SetAttribute(
+          mods.attrName("attribute", "OrbitRadius"),
+          frame.frame(codec.encode({ v = 1, queue = queue }))
+        )
+
+        const env = effects.emit(0, part, { seed = 7 })
+
+        const function radii(): { number }
+          const out = {}
+
+          for i, piece in pieces(fake) do
+            const offset = piece.CFrame.Position - center
+
+            out[i] = Vector3.new(offset.X, 0, offset.Z).Magnitude
+          end
+
+          return out
+        end
+
+        frames(90)
+
+        const early = radii()
+
+        frames(120)
+
+        const late = radii()
+
+        expect(#early).toBe(2)
+        expect(math.abs(early[1] - early[2]) > 0.1).toBe(true)
+
+        for i, r in early do
+          expect(r >= 2 - LOOSE and r <= 10 + LOOSE).toBe(true)
+          expect(math.abs(late[i] - r) < 0.05).toBe(true)
+        end
+
+        env:Clear()
+      end)
+    end)
+
     test("a Color tween over the effect blends the gradient pieces spawn with", function()
       staged(function()
         const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))

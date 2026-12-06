@@ -10,6 +10,7 @@ const utility = require("@mod/utility")
 const lifetime = require("@mod/lifetime")
 const value_curve = require("@mod/value_curve")
 const force_rows = require("@mod/common/force_rows")
+const aging_common = require("@mod/common/aging")
 const state_list = require("@mod/common/state_list")
 const path_curve = require("@mod/common/path_curve")
 const look_common = require("@mod/common/look")
@@ -570,6 +571,15 @@ type Launch = {
   tint: ColorSequence,
   keypoints: { ColorSequenceKeypoint },
 
+  -- what every draw of the piece comes from, a function of the effect's seed
+  -- and the piece's place in its emit alone, so a piece draws the same however
+  -- its emit was reached and whatever the pieces before it drew
+  rng: Random,
+
+  -- the piece's own draws of the ranged rows its look reads
+  destroyDelay: number,
+  changeDuration: number?,
+
   -- the piece's own draw of a list its randomizers vary, nil to sample the
   -- emit's
   states: ((t: number, out: state_list.Sample) -> state_list.Sample)?,
@@ -598,7 +608,9 @@ type Flight = {
 
   -- the template's turn as the emit plays it, carried by its parent's turn
   rotation: CFrame,
-  rng: Random,
+
+  -- what each piece's own generator is keyed by beside its place in the emit
+  seed: number,
   collision: Collision?,
 
   -- the face pieces launch out of, which a States piece's turn is measured
@@ -816,21 +828,24 @@ const function piece(
   -- own, once a frame, for its pose and its look alike
   const states = launch.states or flight.states
   const sample = if states ~= nil then states(0, {} :: any) else nil
+  const rng = launch.rng
 
   const look = look_common.start(scope, obj, template, attrs, duration, sets, {
     owner = template,
     decals = decals,
     modes = true,
-    rng = flight.rng,
+    rng = rng,
+    destroyDelay = launch.destroyDelay,
+    changeDuration = launch.changeDuration,
     ownDefault = true,
     stated = sample ~= nil,
   })
 
   -- one draw per curve for the piece's whole life, read through samplers built
   -- once, so a frame allocates nothing for them; a flat one is written once
-  const sizeAt, sizeFlat = value_curve.sampler(launch.size, value_curve.draw(launch.size, flight.rng))
-  const squashAt, squashFlat = value_curve.sampler(launch.squash, value_curve.draw(launch.squash, flight.rng))
-  const clearAt, clearFlat = value_curve.sampler(launch.clear, value_curve.draw(launch.clear, flight.rng))
+  const sizeAt, sizeFlat = value_curve.sampler(launch.size, value_curve.draw(launch.size, rng))
+  const squashAt, squashFlat = value_curve.sampler(launch.squash, value_curve.draw(launch.squash, rng))
+  const clearAt, clearFlat = value_curve.sampler(launch.clear, value_curve.draw(launch.clear, rng))
 
   const keypoints = launch.keypoints
   const tinted = not flatColor(launch.tint)
@@ -858,7 +873,7 @@ const function piece(
   -- the share of a step each channel's first write after the spawn waits
   -- for, drawn per piece, so the pieces of one emit playing one curve cross
   -- their steps on different frames; every later write waits a whole step
-  const stagger = if shaped or tinted or not clearFlat then flight.rng:NextNumber() else 1
+  const stagger = if shaped or tinted or not clearFlat then rng:NextNumber() else 1
 
   local sizeShare = stagger
   local clearShare = stagger
@@ -929,25 +944,19 @@ const function piece(
 
   -- the states write a stated piece's look, its rows a particle's
   const dress = if sample ~= nil
-    then dresser(
-      obj,
-      sample,
-      look,
-      decals,
-      if meshed then objMesh else nil,
-      rest,
-      flight.rng:NextNumber(),
-      flight.decals
-    )
+    then dresser(obj, sample, look, decals, if meshed then objMesh else nil, rest, rng:NextNumber(), flight.decals)
     else appear
 
   dress(0, true, false)
 
-  -- a lock a modifier drives is read each step on the effect's clock, one at
-  -- rest once
+  -- a lock a modifier drives is read each step on the effect's clock, one a
+  -- modifier only draws once for the piece, and one at rest once
   const lockRow = attrs.LockedToPart
-  const lockTrack = if lockRow.animated then lockRow() else nil
-  local locked = if lockTrack ~= nil then lockTrack.at(launch.spawned) == true else lockRow.at(0) == true
+  const lockTrack = if lockRow.animated then lockRow(nil, nil, nil, rng) else nil
+  local locked = if lockTrack ~= nil
+    then lockTrack.at(launch.spawned) == true
+    elseif modified(lockRow) then lockRow(nil, nil, nil, rng).at(launch.spawned) == true
+    else lockRow.at(0) == true
 
   const windy = attrs.WindAffectsDrag
   const origin = flight.origin
@@ -1003,7 +1012,12 @@ const function piece(
   -- at a hit `span * share` into the step that began at `from`
   const mirror = if stance ~= nil and collision ~= nil then collision_common.mirror(toVector(stance.Position)) else nil
   const shifts: any = if posing and response ~= nil
-    then { bounce = attrs.Bounce(nil, duration), friction = attrs.Friction(nil, duration), from = 0, span = 0 }
+    then {
+      bounce = attrs.Bounce(nil, duration, nil, rng),
+      friction = attrs.Friction(nil, duration, nil, rng),
+      from = 0,
+      span = 0,
+    }
     else nil
 
   -- the initial turn, each step's spin added onto it
@@ -1038,14 +1052,14 @@ const function piece(
   end
 
   if not posing then
-    tween.drive(scope, attrs.Acceleration(nil, duration), function(v: any)
+    tween.drive(scope, attrs.Acceleration(nil, duration, nil, rng), function(v: any)
       if isVector(v) then
         thrust = v
         aim()
       end
     end)
 
-    tween.drive(scope, attrs.Drag(nil, duration), function(v: number)
+    tween.drive(scope, attrs.Drag(nil, duration, nil, rng), function(v: number)
       drag = v
     end)
   end
@@ -1058,7 +1072,7 @@ const function piece(
       const rest = numberOr(track.value, 0)
       const lower = force_rows.rows[row].lower
 
-      tween.drive(scope, track(nil, duration), function(v: any)
+      tween.drive(scope, track(nil, duration, nil, rng), function(v: any)
         const drawn = numberOr(v, rest)
 
         pull[field] = if lower ~= nil then math.max(drawn, lower) else drawn
@@ -1069,32 +1083,32 @@ const function piece(
   -- an orbit piece on the axis whose launch runs along it sets off from an
   -- angle of its own
   if pull ~= nil and pull.kind == "Orbit" then
-    pull.angle = flight.rng:NextNumber(0, 2 * math.pi)
+    pull.angle = rng:NextNumber(0, 2 * math.pi)
   end
 
   const wobbles = not posing and rules.turbulent(attrs.Turbulence)
-  const seed = if wobbles then flight.rng:NextNumber(0, 1000) else 0
+  const seed = if wobbles then rng:NextNumber(0, 1000) else 0
   const frequency = attrs.TurbulenceFrequency
   const calm = if wobbles then particle_motion.rest(seed) else vector.zero
 
   if wobbles then
-    tween.drive(scope, attrs.Turbulence(nil, duration), function(v: any)
+    tween.drive(scope, attrs.Turbulence(nil, duration, nil, rng), function(v: any)
       amount = numberOr(v, 0)
     end)
   end
 
   if response ~= nil and shifts == nil then
-    tween.drive(scope, attrs.Bounce(nil, duration), function(v: any)
+    tween.drive(scope, attrs.Bounce(nil, duration, nil, rng), function(v: any)
       response.bounce = numberOr(v, 0)
     end)
 
-    tween.drive(scope, attrs.Friction(nil, duration), function(v: any)
+    tween.drive(scope, attrs.Friction(nil, duration, nil, rng), function(v: any)
       response.friction = numberOr(v, 0)
     end)
   end
 
   if not posing then
-    tween.drive(scope, attrs.RotSpeed(nil, duration), function(v: any)
+    tween.drive(scope, attrs.RotSpeed(nil, duration, nil, rng), function(v: any)
       if isVector(v) then
         spin = toVector(v) * utility.DEG_TO_RAD
       end
@@ -1795,7 +1809,9 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   const flight: Flight = {
     origin = origin,
     rotation = turnOf(template, origin),
-    rng = Random.new(lifetime.seedOf(scope)),
+    -- the effect's own seed rather than a draw from its generator, which the
+    -- read of the rows has already drawn from as many times as they vary
+    seed = scope.seed or lifetime.seedOf(scope),
     collision = nil,
     normal = config.normal,
     target = launch_common.target(rows),
@@ -1866,25 +1882,28 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
   const census = forge_mesh.pieces
 
-  for _ = 1, rows.EmitCount do
+  for index = 1, rows.EmitCount do
     -- a full house draws nothing more; each piece counts itself in as it
     -- starts, before the next is drawn
     if census.live >= census.max then
       break
     end
 
-    const speed, duration, spread, rotation, inheritance = launch_common.draw(rows, spawned)
-    const tint = if colored then gradientOr(rows.Color().at(spawned), tintRest) else tintRest
+    -- every randomizer and range a piece reads draws for the piece alone
+    const rng = aging_common.keyed(flight.seed, index)
+
+    const speed, duration, spread, rotation, inheritance = launch_common.draw(rows, spawned, rng)
+    const tint = if colored then gradientOr(rows.Color(nil, nil, nil, rng).at(spawned), tintRest) else tintRest
 
     config.spread = spread
 
-    const spawn = particle_motion.spawn(origin, size, config, flight.rng)
+    const spawn = particle_motion.spawn(origin, size, config, rng)
 
     -- a path piece's Lifetime is the time it walks its path, its life that
     -- and the time it flies on
-    const roll, offset, flightTime, pace = path_motion.draw(flight.path, flight.rng, spawn)
+    const roll, offset, flightTime, pace = path_motion.draw(flight.path, rng, spawn)
 
-    const turn = if reach ~= nil then rotation + launch_common.jitter(reach, flight.rng) else rotation
+    const turn = if reach ~= nil then rotation + launch_common.jitter(reach, rng) else rotation
 
     const launch: Launch = {
       spawn = spawn,
@@ -1899,18 +1918,21 @@ function play.emit(ctx: reader.Ctx, attrs: any)
       inherited = if inheritance ~= 0 and moved
         then toVector((parent :: BasePart).AssemblyLinearVelocity) * inheritance
         else vector.zero,
-      size = if sized then curveOr(rows.Size().at(spawned), sizeRest) else sizeRest,
-      squash = if squashed then curveOr(rows.Squash().at(spawned), squashRest) else squashRest,
-      clear = if cleared then curveOr(rows.Transparency().at(spawned), clearRest) else clearRest,
+      size = if sized then curveOr(rows.Size(nil, nil, nil, rng).at(spawned), sizeRest) else sizeRest,
+      squash = if squashed then curveOr(rows.Squash(nil, nil, nil, rng).at(spawned), squashRest) else squashRest,
+      clear = if cleared then curveOr(rows.Transparency(nil, nil, nil, rng).at(spawned), clearRest) else clearRest,
       tint = tint,
       keypoints = if colored then tint.Keypoints else flight.keypoints,
+      rng = rng,
+      destroyDelay = reader.redraw(attrs, "DestroyDelay", rng),
+      changeDuration = reader.redraw(attrs, "FlipbookChangeDuration", rng),
       states = nil,
     }
 
     -- each piece draws its own values of a list its randomizers vary, on a
     -- sampler of its own; a list of none draws nothing more
     if varied then
-      launch.states = state_list.sampler(state_list.resolve(list, flight.rng), own)
+      launch.states = state_list.sampler(state_list.resolve(list, rng), own)
     end
 
     lifetime.spawn(outstanding, piece, ctx, rows, template, launch, flight, sets)

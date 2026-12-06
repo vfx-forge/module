@@ -1035,7 +1035,8 @@ local function trackOf(
   rest: any,
   seeded: boolean,
   span: number,
-  piece: mods.Piece?
+  piece: mods.Piece?,
+  given: Random?
 ): Track
   local ctx = state.ctx
   local found = queueFor(state, source, name, row)
@@ -1121,7 +1122,7 @@ local function trackOf(
     end
   end
 
-  local random = if ctx.scope ~= nil then lifetime.random(ctx.scope) else nil
+  local random = if given ~= nil then given elseif ctx.scope ~= nil then lifetime.random(ctx.scope) else nil
   local inner, share = mods.build(ctx.ref, source, built, default, span, nil, lanes, found.framed, opts, own, random)
 
   -- only a build from where the row rests, with the duration decided, is the
@@ -1167,12 +1168,13 @@ end
 
 -- a piece calls the row for a track of its own: rules run again, a value
 -- handed in is where this piece's state is, a span handed in is the clock this
--- piece runs over when it drew one, and a piece handed in is the clock its own
--- event lanes fire on. one metatable serves every track, reading what the
--- track was built from off the track itself, so a read allocates no closure
--- per row for a call most rows never get
+-- piece runs over when it drew one, a piece handed in is the clock its own
+-- event lanes fire on, and a generator handed in is what its draws come from
+-- in place of the effect's. one metatable serves every track, reading what
+-- the track was built from off the track itself, so a read allocates no
+-- closure per row for a call most rows never get
 local TRACK_META = {
-  __call = function(track: any, current: any, span: number?, own: mods.Piece?)
+  __call = function(track: any, current: any, span: number?, own: mods.Piece?, random: Random?)
     local state: State = track.state
     local source: string = track.source
     local name: string = track.name
@@ -1194,7 +1196,7 @@ local TRACK_META = {
 
     local held = if current ~= nil then current else plainOf(state, source, name, row)
 
-    return trackOf(state, source, name, row, held, current ~= nil, over, own)
+    return trackOf(state, source, name, row, held, current ~= nil, over, own, random)
   end,
 }
 
@@ -1217,6 +1219,19 @@ wrap = function(state: State, source: string, name: string, row: knob.Knob, rest
   return table.freeze(setmetatable(track, TRACK_META)) :: any
 end
 
+type Range = { low: number, high: number, row: knob.Knob }
+
+-- the range of each ranged row a read drew, by the rows table it returned, for
+-- a caller whose pieces each draw their own value of it. only a row stored as
+-- a range takes an entry, and a read let go takes its ranges with it
+const RANGES: { [any]: { [string]: Range } } = setmetatable({}, { __mode = "k" }) :: any
+
+const function drawIn(range: Range, rng: Random): number
+  const drawn = range.low + rng:NextNumber() * (range.high - range.low)
+
+  return knob.clamp(drawn, range.row.lower, range.row.upper)
+end
+
 -- a ranged row's value drawn up to the longest stored beside it, once per
 -- emit's read. the shortest when no longer one is stored
 const function drawnOf(state: State, name: string, row: knob.Knob, rest: any): any
@@ -1226,10 +1241,17 @@ const function drawnOf(state: State, name: string, row: knob.Knob, rest: any): a
     return rest
   end
 
-  const rng = mods.random or lifetime.random(state.ctx.scope)
-  const drawn = rest + rng:NextNumber() * (longest - rest)
+  const range: Range = { low = rest, high = longest, row = row }
+  local ranges = RANGES[state.attrs]
 
-  return knob.clamp(drawn, row.lower, row.upper)
+  if ranges == nil then
+    ranges = {}
+    RANGES[state.attrs] = ranges
+  end
+
+  ranges[name] = range
+
+  return drawIn(range, mods.random or lifetime.random(state.ctx.scope))
 end
 
 local function resolveRow(
@@ -1293,6 +1315,20 @@ local function rowIndex(t: any, k: any)
   end
 
   return resolveRow(state, t, module.properties, state.propPending, "property", k)
+end
+
+-- a ranged row of the rows `attrs` a read returned, drawn again from
+-- `random`, for a piece that takes its own value of a row the read drew once.
+-- the read's own value, with nothing drawn, for a row stored with no range
+function reader.redraw(attrs: any, name: string, random: Random): any
+  const ranges = RANGES[attrs]
+  const range = if ranges ~= nil then ranges[name] else nil
+
+  if range == nil then
+    return attrs[name]
+  end
+
+  return drawIn(range, mods.random or random)
 end
 
 -- the third return is every attribute the walk read the instance under, for

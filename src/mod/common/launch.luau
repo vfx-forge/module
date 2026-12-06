@@ -35,13 +35,14 @@ end
 -- what one piece reads off its rows as it spawns, `spawned` into the
 -- effect's clock: its launch speed, its life, its spread about X and Y, its
 -- initial turn in degrees and the share of the parent's velocity it takes.
--- each call is one piece's own, a randomizer drawing anew
-function common.draw(attrs: any, spawned: number): (number, number, vector, vector, number)
-  const speed = numberOr(attrs.Speed().at(spawned), attrs.Speed.value.Min)
-  const duration = math.max(numberOr(attrs.Lifetime().at(spawned), attrs.Lifetime.value.Min), 0)
-  const spread = attrs.SpreadAngle().at(spawned)
-  const turn = attrs.Rotation().at(spawned)
-  const inheritance = numberOr(attrs.VelocityInheritance().at(spawned), 0)
+-- each call is one piece's own, a randomizer drawing anew from `random`
+function common.draw(attrs: any, spawned: number, random: Random?): (number, number, vector, vector, number)
+  const speed = numberOr(attrs.Speed(nil, nil, nil, random).at(spawned), attrs.Speed.value.Min)
+  const life = attrs.Lifetime(nil, nil, nil, random).at(spawned)
+  const duration = math.max(numberOr(life, attrs.Lifetime.value.Min), 0)
+  const spread = attrs.SpreadAngle(nil, nil, nil, random).at(spawned)
+  const turn = attrs.Rotation(nil, nil, nil, random).at(spawned)
+  const inheritance = numberOr(attrs.VelocityInheritance(nil, nil, nil, random).at(spawned), 0)
 
   return speed,
     duration,
