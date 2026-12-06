@@ -350,6 +350,87 @@ harness.suite(function()
       finish(fx)
     end)
 
+    -- the editor's Heartbeat, which the shake takes itself off in once the
+    -- frame is drawn, fired by hand
+    local function editorHeartbeat(): () -> ()
+      local pending: (() -> ())? = nil
+
+      (RunService :: any).Heartbeat = {
+        Once = function(_, fn: () -> ())
+          pending = fn
+
+          return {
+            Disconnect = function()
+              pending = nil
+            end,
+          }
+        end,
+      }
+
+      return function()
+        local fn = pending
+
+        pending = nil
+
+        if fn then
+          fn()
+        end
+      end
+    end
+
+    test("an editor shake leaves a rolled camera exactly where it found it", function()
+      local heartbeat = editorHeartbeat()
+      local rolled = CFrame.new(0, 5, 10) * CFrame.Angles(0.2, 0.5, math.rad(20))
+
+      start(notRunning)
+      camera.CFrame = rolled
+
+      local fx = shake(nil, 30)
+      local shook = false
+
+      for _ = 1, 40 do
+        scheduler.frame(0.1)
+        shook = shook or camera.CFrame ~= rolled
+        heartbeat()
+
+        expect(camera.CFrame == rolled).toBe(true)
+      end
+
+      finish(fx)
+      RunService.Heartbeat = nil
+
+      expect(shook).toBe(true)
+      expect(camera.CFrame == rolled).toBe(true)
+    end)
+
+    test("an editor camera placed in Heartbeat each frame is shaken from there and kept once the shake ends", function()
+      local heartbeat = editorHeartbeat()
+      local placed = CFrame.new(4, 2, 1) * CFrame.Angles(0.1, 0.3, math.rad(15))
+
+      start(notRunning)
+      camera.CFrame = placed
+
+      local fx = shake(nil, 30)
+
+      for _ = 1, 40 do
+        scheduler.frame(0.1)
+        heartbeat()
+
+        expect(camera.CFrame == placed).toBe(true)
+
+        camera.CFrame = placed
+      end
+
+      scheduler.frame(0.1)
+
+      local after = camera.CFrame
+
+      finish(fx)
+      RunService.Heartbeat = nil
+
+      expect(after == placed).toBe(true)
+    end)
+
     -- each copy undoes on its own scheduler at First and shakes at Last + 1,
     -- in either order for either half
     for _, orders in { { false, false }, { false, true }, { true, false }, { true, true } } do

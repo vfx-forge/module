@@ -52,9 +52,10 @@ local afterHeartbeat: RBXScriptConnection? = nil
 -- the hooks game code reads the shake through, which keep the camera unwritten
 local hooks: { lifetime.WriteHook } = {}
 
--- in the editor, the shake the last frame applied, taken back off before the
--- next one is applied
-local totalShakeCF = CFrame.identity
+-- in the editor, the camera before the last frame's shake and the camera as
+-- that shake left it
+local editorBase: CFrame? = nil
+local editorWritten: CFrame? = nil
 
 -- the camera with the last write's shake taken off. one that no longer reads
 -- back that write was written by somebody else since, inside the render step
@@ -93,8 +94,28 @@ local function undoCamera()
   camera:SetAttribute(WRITTEN_ATTRIBUTE, nil)
 end
 
+-- the editor camera put back exactly where the shake found it. measured
+-- 2026-12-07: taking the shake off by its inverse left a still edit camera
+-- 7.6 degrees off where it started, and the roll zeroed every frame to hide
+-- such drift was the user's own, lost for good
+local function liftEditor()
+  local base, written = editorBase, editorWritten
+
+  if base == nil or written == nil then
+    return
+  end
+
+  editorBase = nil
+  editorWritten = nil
+
+  local camera = workspace.CurrentCamera
+
+  camera.CFrame = unshaken(camera, base, written)
+end
+
 local function undo()
   undoCamera()
+  liftEditor()
   shake_target.liftAll()
 end
 
@@ -166,10 +187,11 @@ local function wake(finished: { thread }?)
   end
 end
 
--- the editor has no PreAnimation, so a target's shake comes off at the next
--- Heartbeat, ahead of a sequencer preview or a script stepping there: a
--- connection made after theirs runs before them (measured 2026-12-06,
--- Heartbeat runs its newest connection first)
+-- the editor has no PreAnimation, so a shake comes off at the next Heartbeat,
+-- ahead of a sequencer preview or a script stepping there: a connection made
+-- after theirs runs before them (measured 2026-12-06, Heartbeat runs its
+-- newest connection first), and ahead of the edit camera, which moves after
+-- Heartbeat and so never sees the shake
 local function liftAtHeartbeat()
   if afterHeartbeat ~= nil or RunService:IsRunning() then
     return
@@ -185,7 +207,7 @@ local function liftAtHeartbeat()
 
   afterHeartbeat = heartbeat:Once(function()
     afterHeartbeat = nil
-    shake_target.liftAll()
+    undo()
   end)
 end
 
@@ -248,25 +270,16 @@ local function apply()
 
   local running = RunService:IsRunning()
 
-  if #activeShakes == 0 and (running or totalShakeCF == CFrame.identity) then
+  if #activeShakes == 0 and (running or editorWritten == nil) then
     return
   end
 
   local camera = workspace.CurrentCamera
 
+  -- forgotten as soon as it is off, so a frame that throws past here leaves
+  -- the camera on its base
   if not running then
-    camera.CFrame *= totalShakeCF:Inverse()
-
-    -- forgotten as soon as it is off, so a frame that throws past here is
-    -- not taken off the camera a second time by the next
-    totalShakeCF = CFrame.identity
-
-    -- I <3 THE STUDIO CAMERA SYSTEM !!!! YAYAY AIHU;S H;GDFAH GSDFL
-    local cf = camera.CFrame
-    local rx, ry = cf:ToOrientation()
-
-    -- NO HAX ALLOWED!!!!!!!
-    camera.CFrame = CFrame.new(cf.Position) * CFrame.fromOrientation(rx, ry, 0)
+    liftEditor()
   end
 
   local total, finished = advance(camera)
@@ -284,9 +297,13 @@ local function apply()
 
     camera:SetAttribute(BASE_ATTRIBUTE, before)
     camera:SetAttribute(WRITTEN_ATTRIBUTE, camera.CFrame)
-  else
-    totalShakeCF = total
-    camera.CFrame *= total
+  elseif #activeShakes > 0 then
+    local base = camera.CFrame
+
+    camera.CFrame = base * total
+    editorBase = base
+    editorWritten = camera.CFrame
+    liftAtHeartbeat()
   end
 
   wake(finished)
@@ -302,10 +319,7 @@ local function offer()
 
   local camera = workspace.CurrentCamera
 
-  if totalShakeCF ~= CFrame.identity then
-    camera.CFrame *= totalShakeCF:Inverse()
-    totalShakeCF = CFrame.identity
-  end
+  liftEditor()
 
   local total = CFrame.identity
   local finished: { thread }? = nil
@@ -385,13 +399,6 @@ end
 -- off here
 function play.deinit()
   undo()
-
-  if totalShakeCF ~= CFrame.identity then
-    local camera = workspace.CurrentCamera
-
-    camera.CFrame *= totalShakeCF:Inverse()
-    totalShakeCF = CFrame.identity
-  end
 
   for _, hook in hooks do
     quiet(hook)
