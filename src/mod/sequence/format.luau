@@ -43,6 +43,9 @@ format.SAVES = "ForgeAnimSaves"
 format.EVENTS = "Events"
 format.EFFECTS = "Effects"
 
+-- the sequence folder's attribute holding its baked camera path
+format.CAMERA_TRACK = "camera_track"
+
 -- the attribute that marks a Model under Effects as a rig's stand-in, apart
 -- from one standing in for any other model of the same name
 format.RIG_HOLDER = "VFXForgeRig"

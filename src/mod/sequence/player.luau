@@ -12,6 +12,8 @@ const animate = require("@mod/sequence/animate")
 const movement = require("@mod/sequence/movement")
 const timeline = require("@mod/sequence/timeline")
 const event_code = require("@mod/sequence/event_code")
+const camera_drive = require("@mod/sequence/camera_drive")
+const camera_track = require("@mod/sequence/camera_track")
 
 const GoodSignal = require("@pkg/GoodSignal")
 
@@ -57,6 +59,7 @@ type Read = {
   groupOf: { [format.Item]: format.Group },
   rigCopies: { [Instance]: format.Group },
   events: event_code.Entries,
+  camera: camera_track.Track?,
 }
 
 const player = {}
@@ -373,6 +376,31 @@ const function eventsOf(sequence: Instance): event_code.Entries
   return entries
 end
 
+-- the export's baked camera path; a sequence with none never moves the camera
+const function cameraOf(sequence: Instance): camera_track.Track?
+  const stored = sequence:GetAttribute(format.CAMERA_TRACK)
+
+  if stored == nil then
+    return nil
+  end
+
+  const name = sequence:GetFullName()
+
+  if type(stored) ~= "string" then
+    logger.error(
+      `{name}'s {format.CAMERA_TRACK} attribute is not text, so its camera path cannot be read: export it again`
+    )
+  end
+
+  const track, why = camera_track.decode(stored)
+
+  if track == nil then
+    logger.error(`{name}'s camera path cannot be played: {why}`)
+  end
+
+  return track
+end
+
 const function readOf(folder: Instance): Read
   const sequence = sequenceIn(folder)
   const data, refusal = format.read(sequence :: Folder)
@@ -405,6 +433,7 @@ const function readOf(folder: Instance): Read
     groupOf = groupOf,
     rigCopies = rigCopies,
     events = eventsOf(sequence),
+    camera = cameraOf(sequence),
   }
 end
 
@@ -616,6 +645,17 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       table.insert(followers, { track = rigTrack :: AnimationTrack, start = group.start, playing = false, speed = 1 })
     end
   end
+
+  -- the camera is placed from the main rig's root where the bake measured
+  -- it, at the path's first frame: where its keys have it then, or where it
+  -- stands on "none"
+  const path = read.camera
+  const mainRig = if main then rigs[main] else world
+  const drive = if path
+    then camera_drive.new(path, workspace.CurrentCamera, function()
+      return movement.rootAt(mainRig, path.first)
+    end)
+    else nil
 
   const playClock = clock.new(clock.global)
   const state = timeline.start(plan, offset, track ~= nil)
@@ -1037,6 +1077,10 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     compute:Disconnect()
     emitting:Disconnect()
 
+    if drive then
+      drive.stop()
+    end
+
     for index in holds do
       off(index)
     end
@@ -1179,6 +1223,11 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
 
     movement.apply(byName, parts, state.frame)
+
+    -- in compute, ahead of the shake phase, so a camera shake lands on top
+    if drive then
+      drive.step(state.frame)
+    end
 
     if state.ended then
       ending = true
