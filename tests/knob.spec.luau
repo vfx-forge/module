@@ -70,6 +70,14 @@ harness.suite(function()
       expect(row.isSeed).toBe(true)
     end)
 
+    test("places keeps the decimals and returns the row", function()
+      local row = knob(1)
+
+      expect(row.decimals).toBe(nil)
+      expect(row:places(1)).toBe(row)
+      expect(row.decimals).toBe(1)
+    end)
+
     test("an instance row has no default and any class when none is named", function()
       local row = knob():instance()
 

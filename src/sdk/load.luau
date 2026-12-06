@@ -414,6 +414,18 @@ local function sliderOf(row: any, name: string, found: { string })
   end
 end
 
+-- the decimals a number row's field shows, a whole number of them from 0 to 4
+local function placesOf(row: any, name: string, found: { string })
+  local kind = rawget(row, "kind")
+  local places = rawget(row, "decimals")
+
+  if kind ~= nil and kind ~= "number" then
+    once(found, `the places of {name} needs a number param`)
+  elseif type(places) ~= "number" or places ~= math.floor(places) or places < 0 or places > 4 then
+    once(found, `the places of {name} must be a whole number from 0 to 4`)
+  end
+end
+
 -- a seed is a number the panel draws with a reroll, so it is one row shape
 -- and not a slider's or a curve's as well, and never animated: the one thing
 -- anyone does with a seed is try another
@@ -472,6 +484,7 @@ local function instanceOf(row: any, name: string, found: { string })
     { rawget(row, "isMod") == true, "modifiers" },
     { rawget(row, "isSeed") == true, "seed" },
     { rawget(row, "units") ~= nil, "unit" },
+    { rawget(row, "decimals") ~= nil, "places" },
   }
 
   for _, entry in given do
@@ -527,6 +540,10 @@ local function rowOf(row: any, name: string, found: { string })
 
     if rawget(row, "isSeed") == true then
       seedOf(row, name, found)
+    end
+
+    if rawget(row, "decimals") ~= nil then
+      placesOf(row, name, found)
     end
   end
 

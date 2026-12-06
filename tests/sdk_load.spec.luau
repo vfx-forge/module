@@ -1106,6 +1106,44 @@ harness.suite(function()
       expect(attributes.Variant.upper).toBe(64)
     end)
 
+    test("places loads on a number param and is refused out of range, fractional or on no number", function()
+      fresh()
+
+      local ok, found = custom.add(
+        "a",
+        effect({
+          params = function(sdk: any)
+            return { attributes = { Range = sdk.knob(8):min(0):places(1) } }
+          end,
+        }),
+        "ReplicatedStorage.A"
+      )
+
+      expect(ok).toBe(true)
+      expect(found).toEqual({})
+      expect(registry.get("my_effect").attributes.Range.decimals).toBe(1)
+
+      fresh()
+
+      expect(refusal(effect({
+        params = function(sdk: any)
+          return {
+            attributes = {
+              Tint = sdk.knob(Color3.new()):places(1),
+              Big = sdk.knob(1):places(5),
+              Half = sdk.knob(1):places(1.5),
+              Neg = sdk.knob(1):places(-1),
+            },
+          }
+        end,
+      }))).toEqual({
+        "the places of Big must be a whole number from 0 to 4",
+        "the places of Half must be a whole number from 0 to 4",
+        "the places of Neg must be a whole number from 0 to 4",
+        "the places of Tint needs a number param",
+      })
+    end)
+
     test("a seed on no number, on a slider, on a curve or animated is refused, naming the row", function()
       fresh()
 

@@ -74,6 +74,7 @@ type Fields = {
   isWhole: boolean,
   dragLower: number?,
   dragUpper: number?,
+  decimals: number?,
   isSeed: boolean,
   isRanged: boolean,
   isMod: boolean,
@@ -117,6 +118,7 @@ local function make(default: any): Knob
     isWhole = false,
     dragLower = nil,
     dragUpper = nil,
+    decimals = nil,
     isSeed = false,
     isRanged = false,
     isMod = false,
@@ -231,6 +233,14 @@ end
 -- types until it is published
 function Knob.whole(self: Knob): Knob
   self.isWhole = true
+  return self
+end
+
+-- a number row whose panel field shows this many decimals, zeros kept, so a
+-- column of them reads one width. only the text rounds: a typed value keeps
+-- every digit. a whole row has none to show
+function Knob.places(self: Knob, count: number): Knob
+  self.decimals = count
   return self
 end
 
