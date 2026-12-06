@@ -135,11 +135,12 @@ local rebirth = {}
 -- host running its own work under a budget takes off the frame's share
 rebirth.spent = 0
 
--- the frames from the one a show is made in to the one it is drawn in. in
--- the editor every bound render step runs before RenderStepped, where the
--- scheduler makes a show, so it is emitted on the next frame's reveal step,
--- left a frame to be born, run to its cell hidden on the one after and
--- revealed on the next (measured 2026-12-06)
+-- the fewest frames from the one a show is made in to the one it is drawn
+-- in. in the editor every bound render step runs before RenderStepped, where
+-- the scheduler makes a show, so it is emitted on the next frame's reveal
+-- step, left a frame to be born, run to its cell hidden on the one after and
+-- revealed on the next (measured 2026-12-06). a show whose thaw is not
+-- trusted takes longer, up to REVEAL_FRAMES_MOST
 rebirth.REVEAL_FRAMES = 4
 
 -- the part every copy that is not locked to its carrier is placed under
@@ -197,11 +198,13 @@ const function free(copy: Copy)
 end
 
 -- every emitter alive, by what it answers the reveal step: `stage` takes
--- its step, answering whether it has more to take, and `unseen` is whether
--- what it should show is not on screen yet
+-- its step, answering whether it has more to take, `unseen` is whether what
+-- it should show is not on screen yet, and `drop` gives up every show on its
+-- way
 type State = {
   stage: (deltaTime: number, frame: number?) -> boolean,
   unseen: () -> boolean,
+  drop: () -> (),
 }
 
 const STATES: { [State]: true } = {}
@@ -216,9 +219,6 @@ const QUEUE: { [State]: true } = {}
 -- under the same names), and the frames each has been
 const LINGER: { { key: string, copies: { Copy }, frames: number } } = {}
 
--- the most frames a let go emitter's copies linger
-const MAX_LINGER = 6
-
 -- how much longer one of the two frames around a thaw may run than the
 -- other before the thaw is not trusted. the engine runs a particle over a
 -- step of its own, not the frame's: a frame before the thaw or the thaw's
@@ -229,6 +229,16 @@ const IRREGULAR = 1.25
 -- the times in a row a show whose thaw was not trusted is emitted again or
 -- given up for a newer one, past which it is revealed as it landed
 const MAX_RETRIES = 3
+
+-- the most frames a show takes to be drawn: each thaw not trusted emits it
+-- again, which takes three frames more
+rebirth.REVEAL_FRAMES_MOST = rebirth.REVEAL_FRAMES + 3 * MAX_RETRIES
+
+-- the most frames a let go emitter's copies linger, which is only a bound:
+-- they go as soon as a show of their name is drawn. a show made the frame
+-- after the release is drawn REVEAL_FRAMES_MOST later at most, and one frame
+-- spares it
+const MAX_LINGER = rebirth.REVEAL_FRAMES_MOST + 2
 
 -- whether the reveal step is bound, and the clock it last ran at
 local bound = false
@@ -291,6 +301,10 @@ const function serve(deltaTime: number)
 
   for state in QUEUE do
     const ok, busy = pcall(state.stage, deltaTime, frame)
+
+    if not ok then
+      pcall(state.drop)
+    end
 
     if not ok or not busy then
       QUEUE[state] = nil
@@ -465,8 +479,9 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   -- every copy is in one of these: on screen, run to its cell hidden and
   -- waiting for its reveal, born and waiting to be run, emitted and waiting
   -- to be born, placed and waiting to be emitted, or cleared and free for
-  -- the next show. a drag places a show every frame, so one emitted is never
-  -- given up for a newer one, which would starve the reveal
+  -- the next show. a drag places a show every frame, so only a show not
+  -- emitted yet gives way to a newer one, which would otherwise starve the
+  -- reveal, and one whose thaw is not trusted when a newer one is on its way
   local shown: { Copy } = {}
   local thawed: { Copy }? = nil
   local born: { Copy }? = nil
@@ -691,6 +706,19 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     table.clear(set)
   end
 
+  -- every show on its way given up
+  const function drop()
+    for _, set in { placed, emitted, born, thawed } do
+      spend(set)
+    end
+
+    placed = nil
+    emitted = nil
+    born = nil
+    thawed = nil
+    retries = 0
+  end
+
   -- whether a thaw ran over frames the engine stepped as the reveal step
   -- reckoned: the frame before it and its own about as long
   const function trusted(during: number?): boolean
@@ -802,6 +830,8 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     unseen = function()
       return ages.due or placed ~= nil or emitted ~= nil or born ~= nil or thawed ~= nil
     end,
+
+    drop = drop,
   }
 
   -- the copies of every particle alive now, hidden, into `set`
@@ -1004,15 +1034,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     -- on: live, it is cleared and the engine's own particles take over
     run = function(timeScale: number)
       if timeScale > 0 then
-        for _, set in { placed, emitted, born, thawed } do
-          spend(set)
-        end
-
-        placed = nil
-        emitted = nil
-        born = nil
-        thawed = nil
-        retries = 0
+        drop()
 
         local kept = 0
 
@@ -1047,6 +1069,8 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
         letGo(state)
       end
 
+      drop()
+
       local kept: { [Copy]: true }? = nil
 
       if key ~= nil and #shown > 0 and next(STATES) ~= nil and unseen() then
@@ -1073,11 +1097,6 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       table.clear(births)
       table.clear(shown)
       table.clear(spare)
-      placed = nil
-      emitted = nil
-      born = nil
-      thawed = nil
-      retries = 0
     end,
   }
 
