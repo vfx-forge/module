@@ -1,8 +1,10 @@
+local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local particle_motion = require("@mod/particle_motion")
 
 local aging_common = require("@mod/common/aging")
+local particle_cell_common = require("@mod/common/particle_cell")
 
 -- one particle as drawn at its birth, `born` on the emitter's own engine
 -- clock. `position` and `velocity` are in the world, or in the frame of the
@@ -18,6 +20,10 @@ export type Birth = {
   size: number,
   transparency: number,
   squash: number,
+
+  -- the flipbook's framerate it drew, and the cell it starts on or keeps
+  framerate: number,
+  start: number,
 }
 
 export type Ages = {
@@ -35,8 +41,20 @@ export type Ages = {
   -- drawn while it is enabled
   flow: (dt: number) -> (),
 
-  -- every particle alive now put in the air at its age, held still
+  -- every particle alive now put in the air at its age, held still. the
+  -- copies are made hidden and revealed in place of the last show's on a
+  -- later render step, a flipbook copy run to its cell then
   show: () -> (),
+
+  -- whether the last show is on screen
+  ready: () -> boolean,
+
+  -- called once a show is revealed
+  revealed: (() -> ())?,
+
+  -- whether a show is owed, which its host sets: while any emitter owes one,
+  -- the copies of those let go stay up
+  due: boolean,
 
   -- the TimeScale what was shown runs at
   run: (timeScale: number) -> (),
@@ -44,7 +62,14 @@ export type Ages = {
   release: () -> (),
 }
 
-type Copy = { point: Attachment, emitter: ParticleEmitter }
+-- `clear` is the Transparency a hidden copy is revealed with, and `flip`
+-- whether it is steered to a flipbook cell
+type Copy = {
+  point: Attachment,
+  emitter: ParticleEmitter,
+  clear: NumberSequence?,
+  flip: boolean,
+}
 
 type Terms = {
   locked: boolean,
@@ -55,6 +80,10 @@ type Terms = {
   speed: NumberRange,
   rotation: NumberRange,
   spin: NumberRange,
+  cells: number,
+  mode: EnumItem,
+  framerate: NumberRange,
+  startRandom: boolean,
 }
 
 -- the properties a copy takes from its emitter as they stand, read once a show
@@ -68,7 +97,17 @@ const LOOK = {
   "WindAffectsDrag",
   "Acceleration",
   "Drag",
+  "FlipbookLayout",
+  "FlipbookSizeX",
+  "FlipbookSizeY",
+  "FlipbookBlendFrames",
 }
+
+const HIDDEN = NumberSequence.new(1)
+
+-- the name a load binds its reveal under, one per load so two copies of the
+-- module never share it
+const REVEAL_NAME = `VFXForgeReveal_{string.format("%x", math.random(0, 0x7fffffff))}`
 
 -- the most particles one emitter keeps drawn, past which a burst or a flow
 -- draws no more
@@ -127,6 +166,156 @@ local function holderOf(): BasePart
   holder = part
 
   return part
+end
+
+-- a copy let go: cleared and kept for the next emitter to take, or destroyed
+-- past the spares kept or once its holder went
+const function free(copy: Copy)
+  copy.clear = nil
+  copy.flip = false
+
+  if #FREE < MAX_FREE and copy.point.Parent ~= nil then
+    copy.emitter:Clear()
+    copy.emitter.TimeScale = 0
+    copy.point.Parent = holderOf()
+    table.insert(FREE, copy)
+  else
+    MADE[copy] = nil
+    copy.point:Destroy()
+  end
+end
+
+-- every emitter alive, by what it answers the reveal step: `stage` takes
+-- its step, and `unseen` is whether what it should show is not on screen yet
+type State = {
+  stage: (deltaTime: number) -> (),
+  unseen: () -> boolean,
+}
+
+const STATES: { [State]: true } = {}
+
+-- the copies of emitters let go while what replaces them was not on screen
+-- yet, by the emitter's full name, left up until an emitter of that name
+-- reveals a show (a scrub back fires its effects again as fresh copies,
+-- under the same names), and the frames each has been
+const LINGER: { { key: string, copies: { Copy }, frames: number } } = {}
+
+-- the most frames a let go emitter's copies linger
+const MAX_LINGER = 6
+
+-- the reveal step's binding while any emitter is alive, the heartbeat watched
+-- beside it, and when each last ran
+local alive = 0
+local beat: RBXScriptConnection? = nil
+local served = 0
+local beaten = 0
+
+const function flush()
+  for _, entry in LINGER do
+    for _, copy in entry.copies do
+      free(copy)
+    end
+  end
+
+  table.clear(LINGER)
+end
+
+-- the copies lingering for an emitter of `key` let go, as it reveals a show
+const function replaced(key: string)
+  for i, entry in LINGER do
+    if entry.key == key then
+      for _, copy in entry.copies do
+        free(copy)
+      end
+
+      table.remove(LINGER, i)
+
+      return
+    end
+  end
+end
+
+const function unseen(): boolean
+  for state in STATES do
+    if state.unseen() then
+      return true
+    end
+  end
+
+  return false
+end
+
+-- a show is revealed on the step after it is emitted, in place of what the
+-- emitter, or one of its name let go, showed before
+const function serve(deltaTime: number)
+  served = os.clock()
+
+  for state in STATES do
+    pcall(state.stage, deltaTime)
+  end
+
+  if #LINGER > 0 then
+    if not unseen() then
+      flush()
+    else
+      for i = #LINGER, 1, -1 do
+        const entry = LINGER[i]
+
+        entry.frames += 1
+
+        if entry.frames > MAX_LINGER then
+          for _, copy in entry.copies do
+            free(copy)
+          end
+
+          table.remove(LINGER, i)
+        end
+      end
+    end
+  end
+
+  rebirth.spent += os.clock() - served
+end
+
+const function hold(state: State)
+  STATES[state] = true
+  alive += 1
+
+  if alive > 1 then
+    return
+  end
+
+  RunService:BindToRenderStep(REVEAL_NAME, Enum.RenderPriority.First.Value, serve)
+
+  beat = RunService.Heartbeat:Connect(function()
+    beaten = os.clock()
+  end)
+end
+
+const function letGo(state: State)
+  STATES[state] = nil
+  alive -= 1
+
+  if alive > 0 then
+    return
+  end
+
+  alive = 0
+  flush()
+  RunService:UnbindFromRenderStep(REVEAL_NAME)
+
+  if beat ~= nil then
+    beat:Disconnect()
+    beat = nil
+  end
+end
+
+-- whether this runs in a frame's render steps after the reveal step (bound
+-- steps run before RenderStepped, measured 2026-12-06 in Edit mode), where
+-- an Emit is born in this frame and can be revealed on the next. one made
+-- anywhere else is born a frame later, so its emit waits for the reveal step
+const function rendering(): boolean
+  return served > beaten
 end
 
 const function blendNumber(a: number, b: number, t: number): number
@@ -223,17 +412,11 @@ const function directionOf(velocity: vector, speed: number, launched: vector): v
   return if length > STILL then launched / length else vector.create(0, 1, 0)
 end
 
--- whether every particle an emitter makes can be drawn and placed here: a 3D
--- emitter with no flipbook. one that starts each particle at its first frame
--- cannot be picked up partway through a life, and the engine draws a Random
--- or StartRandom one's frame afresh at every Emit, so a particle shown again
--- each frame of a drag would flicker through cells
+-- whether every particle an emitter makes can be drawn and placed here. a
+-- flipbook's cell is worked out from the particle's own draws and steered
+-- onto its copy, so every emitter can
 function rebirth.predictable(obj: any): boolean
-  if typeof(obj) ~= "Instance" or not obj:IsA("ParticleEmitter") then
-    return false
-  end
-
-  return obj.FlipbookLayout == Enum.ParticleFlipbookLayout.None
+  return typeof(obj) == "Instance" and obj:IsA("ParticleEmitter")
 end
 
 -- the particles an emitter makes under a reel, drawn by Forge from `random`
@@ -247,9 +430,24 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
   const copies: { Copy } = {}
   const ticked: { number } = {}
 
-  -- the copies the last show put a particle in, and the look they wear
-  local used = 0
+  -- every copy is in one of these: on screen, emitted hidden and waiting
+  -- for its reveal, placed and waiting to be emitted, or cleared and free for
+  -- the next show. a drag places a show every frame, so one emitted is never
+  -- given up for a newer one, which would starve the reveal
+  local shown: { Copy } = {}
+  local emitted: { Copy }? = nil
+  local placed: { Copy }? = nil
+  const spare: { Copy } = {}
+
+  -- whether flipbook copies revealed last step still run to their cell
+  local thawing = false
+
   local carry = 0
+  local held = true
+
+  -- the emitter's full name once it first showed, which a copy of it made
+  -- again for a scrub back shares
+  local key: string? = nil
   const look: { [string]: any } = {}
 
   local ages: Ages
@@ -292,6 +490,10 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       speed = obj.Speed,
       rotation = obj.Rotation,
       spin = obj.RotSpeed,
+      cells = particle_cell_common.count(obj.FlipbookLayout, obj.FlipbookSizeX, obj.FlipbookSizeY),
+      mode = obj.FlipbookMode,
+      framerate = obj.FlipbookFramerate,
+      startRandom = obj.FlipbookStartRandom,
     }
   end
 
@@ -310,6 +512,21 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       return
     end
 
+    -- drawn only for a flipbook, so a plain emitter's draws stay as they were
+    local framerate = 0
+    local start = 0
+
+    if terms.cells > 1 then
+      framerate = random:NextNumber(terms.framerate.Min, terms.framerate.Max)
+
+      if
+        terms.mode == Enum.ParticleFlipbookMode.Random
+        or (terms.mode == Enum.ParticleFlipbookMode.Loop and terms.startRandom)
+      then
+        start = random:NextInteger(0, terms.cells - 1)
+      end
+    end
+
     table.insert(births, {
       born = born,
       life = life,
@@ -320,6 +537,8 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       size = random:NextNumber(-1, 1),
       transparency = random:NextNumber(-1, 1),
       squash = random:NextNumber(-1, 1),
+      framerate = framerate,
+      start = start,
     })
   end
 
@@ -342,6 +561,12 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
   end
 
   const function make(): Copy
+    const own = table.remove(spare)
+
+    if own ~= nil then
+      return own
+    end
+
     local copy = table.remove(FREE)
 
     -- a spare whose holder was destroyed went with it
@@ -365,7 +590,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       emitter.VelocityInheritance = 0
       emitter.Parent = point
 
-      copy = { point = point, emitter = emitter }
+      copy = { point = point, emitter = emitter, clear = nil, flip = false }
       MADE[copy :: Copy] = true
     end
 
@@ -374,6 +599,8 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
     emitter.Name = obj.Name
     emitter.LockedToPart = obj.LockedToPart
     emitter.TimeScale = 0
+    emitter.FlipbookMode = Enum.ParticleFlipbookMode.Loop
+    emitter.FlipbookStartRandom = false
 
     for name, value in look do
       (emitter :: any)[name] = value
@@ -408,22 +635,91 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
     end
   end
 
-  const function clearCopies()
-    for i = 1, used do
-      copies[i].emitter:Clear()
+  -- a set's copies cleared and free for the next show
+  const function spend(set: { Copy })
+    for _, copy in set do
+      copy.emitter:Clear()
+      copy.emitter.TimeScale = 0
+      copy.clear = nil
+      copy.flip = false
+      table.insert(spare, copy)
     end
 
-    used = 0
+    table.clear(set)
   end
 
-  const function place()
-    prune()
-    dress()
-    clearCopies()
+  -- one render step of a show: a flipbook copy revealed the step before is
+  -- held at its cell, then copies emitted in an earlier frame take their
+  -- place on screen, a flipbook copy run AGE on to its cell, then copies
+  -- placed outside the render steps are emitted, to land on the next step
+  const function stage(deltaTime: number)
+    if thawing then
+      thawing = false
 
+      for _, copy in shown do
+        if copy.flip then
+          copy.emitter.TimeScale = 0
+        end
+      end
+    end
+
+    const ready = emitted
+
+    if ready ~= nil then
+      spend(shown)
+
+      const thaw = if deltaTime > 0 then math.min(particle_cell_common.AGE / deltaTime, 1) else 1
+
+      for _, copy in ready do
+        if copy.flip then
+          copy.emitter.TimeScale = thaw
+          thawing = true
+        end
+
+        copy.emitter.Transparency = copy.clear or HIDDEN
+      end
+
+      shown = ready
+      emitted = nil
+
+      if key ~= nil and #LINGER > 0 then
+        replaced(key)
+      end
+    end
+
+    const next = placed
+
+    if next ~= nil then
+      for _, copy in next do
+        copy.emitter:Emit(1)
+      end
+
+      emitted = next
+      placed = nil
+    end
+
+    if ready ~= nil and emitted == nil and ages.revealed ~= nil then
+      ages.revealed()
+    end
+  end
+
+  const state: State = {
+    stage = stage,
+
+    unseen = function()
+      return ages.due or placed ~= nil or emitted ~= nil
+    end,
+  }
+
+  -- the copies of every particle alive now, hidden, into `set`
+  const function fill(set: { Copy })
     const now = ages.elapsed
 
     ages.shown = now
+
+    if key == nil and obj.Parent ~= nil then
+      key = obj:GetFullName()
+    end
 
     if #births == 0 then
       return
@@ -479,6 +775,10 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
     const flatSquash = if flat(squashes) then obj.Squash else nil
     const flatTint = if flat(tints) then obj.Color else nil
 
+    const cells = particle_cell_common.count(obj.FlipbookLayout, obj.FlipbookSizeX, obj.FlipbookSizeY)
+    const mode = obj.FlipbookMode
+    const blend = obj.FlipbookBlendFrames
+
     for _, birth in births do
       const age = now - birth.born
 
@@ -486,10 +786,10 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
         continue
       end
 
-      used += 1
-
-      const copy = copies[used] or make()
+      const copy = make()
       const emitter = copy.emitter
+
+      table.insert(set, copy)
       const position, velocity = aging_common.motion(birth.position, birth.velocity, pull, wind, drag, age)
       const speed = vector.magnitude(velocity)
       const share = age / birth.life
@@ -507,8 +807,9 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
 
       emitter.Size = flatSize
         or numbers(aging_common.shift(sizes, share, birth.size, blendNumber, distanceNumber), 0, math.huge)
-      emitter.Transparency = flatClear
+      copy.clear = flatClear
         or numbers(aging_common.shift(clears, share, birth.transparency, blendNumber, distanceNumber), 0, 1)
+      emitter.Transparency = HIDDEN
       emitter.Squash = flatSquash
         or numbers(
           aging_common.shift(squashes, share, birth.squash, blendNumber, distanceNumber),
@@ -517,8 +818,45 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
         )
       emitter.Color = flatTint or colors(aging_common.shift(tints, share, 0, blendColor, distanceColor))
 
+      if cells > 1 then
+        const phase = particle_cell_common.phase(mode, age, birth.life, birth.framerate, cells, birth.start)
+        const aim = particle_cell_common.aim(phase, blend)
+
+        copy.flip = true
+        emitter.FlipbookFramerate = NumberRange.new(particle_cell_common.framerate(aim))
+      end
+
       emitter.TimeScale = 0
-      emitter:Emit(1)
+    end
+  end
+
+  const function place()
+    prune()
+    dress()
+
+    -- a show not revealed yet gives way to this one, the last revealed
+    -- staying up until this one is
+    const now = rendering()
+
+    if emitted ~= nil and now then
+      spend(emitted)
+      emitted = nil
+    end
+
+    const set: { Copy } = placed or {}
+
+    spend(set)
+    placed = set
+
+    fill(set)
+
+    if now then
+      for _, copy in set do
+        copy.emitter:Emit(1)
+      end
+
+      emitted = set
+      placed = nil
     end
   end
 
@@ -569,29 +907,95 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
       rebirth.spent += os.clock() - started
     end,
 
+    ready = function()
+      return emitted == nil and placed == nil
+    end,
+
+    revealed = nil,
+    due = false,
+
+    -- a flipbook copy carries a framerate made to steer it, so it never runs
+    -- on: live, it is cleared and the engine's own particles take over
     run = function(timeScale: number)
-      for i = 1, used do
-        copies[i].emitter.TimeScale = timeScale
+      if timeScale > 0 then
+        if emitted ~= nil then
+          spend(emitted)
+        end
+
+        if placed ~= nil then
+          spend(placed)
+        end
+
+        emitted = nil
+        placed = nil
+
+        local kept = 0
+
+        for i = 1, #shown do
+          const copy = shown[i]
+
+          if copy.flip then
+            spend({ copy })
+          else
+            kept += 1
+            shown[kept] = copy
+          end
+        end
+
+        for i = #shown, kept + 1, -1 do
+          shown[i] = nil
+        end
+
+        thawing = false
+      end
+
+      for _, copy in shown do
+        if not copy.flip then
+          copy.emitter.TimeScale = timeScale
+        end
       end
     end,
 
+    -- what is on screen lingers while what replaces it is not, so a scrub
+    -- back that starts its effects again shows no empty frame between
     release = function()
+      if held then
+        held = false
+        letGo(state)
+      end
+
+      local kept: { [Copy]: true }? = nil
+
+      if key ~= nil and #shown > 0 and alive > 0 and unseen() then
+        const lingering = table.clone(shown)
+        const keep: { [Copy]: true } = {}
+
+        for _, copy in lingering do
+          copy.emitter.TimeScale = 0
+          keep[copy] = true
+        end
+
+        kept = keep
+        table.insert(LINGER, { key = key :: string, copies = lingering, frames = 0 })
+      end
+
       for _, copy in copies do
-        if #FREE < MAX_FREE and copy.point.Parent ~= nil then
-          copy.emitter:Clear()
-          copy.point.Parent = holderOf()
-          table.insert(FREE, copy)
-        else
-          MADE[copy] = nil
-          copy.point:Destroy()
+        if kept == nil or not kept[copy] then
+          free(copy)
         end
       end
 
       table.clear(copies)
       table.clear(births)
-      used = 0
+      table.clear(shown)
+      table.clear(spare)
+      emitted = nil
+      placed = nil
+      thawing = false
     end,
   }
+
+  hold(state)
 
   return ages
 end
@@ -606,6 +1010,11 @@ function rebirth.stop()
 
   table.clear(MADE)
   table.clear(FREE)
+  table.clear(LINGER)
+
+  for state in STATES do
+    letGo(state)
+  end
 
   if holder ~= nil then
     holder:Destroy()

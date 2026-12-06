@@ -249,13 +249,16 @@ function adapters.particle(
 
   if ages ~= nil then
     -- waiting to be seen while what the reel's time puts in the air is not
-    -- shown yet. a show is drawn in the frame it is made in (measured
-    -- 2026-12-05: an Emit at the start of a frame's render steps shows in
-    -- that frame), so a host reading this after the frame's render steps sees
-    -- a picture that is on screen
+    -- shown yet, and until a show's copies are revealed, which rebirth does
+    -- on a later render step than the one it made them in
     const function watch()
-      reel.waiting[ages] = if not reel.live and ages.shown ~= ages.elapsed then "show" else nil
+      const due = not reel.live and ages.shown ~= ages.elapsed
+
+      ages.due = due
+      reel.waiting[ages] = if due or not reel.live and not ages.ready() then "show" else nil
     end
+
+    ages.revealed = watch
 
     const function showNow()
       ages.show()
