@@ -50,10 +50,13 @@ type Step = Handle & {
   lag: number,
 }
 
--- when a step added now counts its first frame from
+-- when a step added now counts its first frame from: the frame before it,
+-- the real seconds after that frame began, and the two as a reading of
+-- `scheduler.now`
 export type Stamp = {
   born: number,
   lag: number,
+  at: number,
 }
 
 -- a frame loop of its own that its caller steps by hand, outside the global
@@ -705,18 +708,34 @@ function scheduler.stamp(): Stamp?
     return nil
   end
 
-  return { born = frames, lag = lagNow() }
+  const lag = lagNow()
+
+  return { born = frames, lag = lag, at = scheduler.now + lag }
 end
 
--- every step added from here on takes `stamp` as its own, so the layers of
--- one emit start from the same moment however long each took to start and
--- whenever a budget let it; answers the pin it replaced, to be put back
-function scheduler.pin(stamp: Stamp?): Stamp?
+-- a stamp that hands a step its first frame whole, as one added in a pass
+-- takes it
+scheduler.WHOLE = table.freeze({ born = -math.huge, lag = 0, at = 0 }) :: Stamp
+
+-- fn called with `stamp` pinned, answering what fn answers: every step added
+-- meanwhile, in a pass or out of one, takes it as its own. the pin it replaced
+-- is back once fn ends, whether or not it threw. a step added after fn has
+-- yielded is out of the pin and takes a stamp of its own, and a thread fn
+-- wakes at once runs inside it
+function scheduler.pinning<A..., R...>(stamp: Stamp?, fn: (A...) -> R..., ...: A...): R...
   const previous = pinned
 
   pinned = stamp
 
-  return previous
+  const result = table.pack(pcall(fn, ...))
+
+  pinned = previous
+
+  if not result[1] then
+    error(result[2], 0)
+  end
+
+  return table.unpack(result, 2, result.n)
 end
 
 function scheduler.frame(deltaTime: number)

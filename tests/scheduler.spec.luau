@@ -417,6 +417,20 @@ harness.suite(function()
       end)
     end)
 
+    test("a pin is put back when what ran under it throws", function()
+      const stamp = { born = 0, lag = 0, at = 0 }
+      local inside = false
+
+      const ok = pcall(scheduler.pinning, stamp, function()
+        inside = scheduler.stamp() == stamp
+        error("thrown under the pin", 0)
+      end)
+
+      expect(inside).toBe(true)
+      expect(ok).toBe(false)
+      expect(scheduler.stamp() == stamp).toBe(false)
+    end)
+
     test("a stopped scheduler stepped by hand hands a step the whole delta however long it stood", function()
       harness.realTime(function(at: (seconds: number) -> ())
         const seen = {}

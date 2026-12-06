@@ -443,6 +443,88 @@ harness.suite(function()
       end)
     end)
 
+    test("GetTime first read just after a slow emit counts its next frame as the layers do", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        const built = fresh()
+        const seen = {}
+        const count = counting(seen)
+        const a = harness.make("Folder")
+
+        a.Name = "a"
+
+        registry.register(module("counts", "Folder", function(ctx: any)
+          at(1.125)
+          count(ctx)
+        end))
+
+        scheduler.frame(0.25)
+        at(1)
+
+        const env = effects.emit(0, a)
+
+        expect(env:GetTime()).toBe(0)
+
+        at(1.25)
+        scheduler.frame(1.25)
+
+        expect(seen).toEqual({ a = 0.25 })
+        expect(math.abs(env:GetTime() - 0.25) < 1e-9).toBe(true)
+
+        env:Clear()
+        built.restore()
+      end)
+    end)
+
+    test("an emit made by a layer a budget deferred past a stall counts its GetTime as its layers do", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        const built = fresh()
+        const seen = {}
+        const count = counting(seen)
+        const budget = effects.budget
+        const a = harness.make("Folder")
+        const b = harness.make("Folder")
+        const c = harness.make("Folder")
+        local nested: any = nil
+
+        a.Name = "a"
+        b.Name = "b"
+        c.Name = "c"
+
+        registry.register(module("counts", "Folder", function(ctx: any)
+          if ctx.ref == b then
+            nested = effects.emit(0, c)
+          end
+
+          count(ctx)
+        end))
+
+        scheduler.frame(0.25)
+        at(1)
+
+        effects.budget = 1e-9
+
+        const env = effects.emit(0, a, b)
+
+        effects.budget = budget
+
+        at(1.25)
+        scheduler.frame(1.25)
+
+        expect(seen).toEqual({ a = 0.25, b = 0.25, c = 0.25 })
+        expect(math.abs(nested:GetTime() - 0.25) < 1e-9).toBe(true)
+
+        at(1.5)
+        scheduler.frame(0.25)
+
+        expect(seen).toEqual({ a = 0.5, b = 0.5, c = 0.5 })
+        expect(math.abs(nested:GetTime() - 0.5) < 1e-9).toBe(true)
+
+        nested:Clear()
+        env:Clear()
+        built.restore()
+      end)
+    end)
+
     test("a slow layer moves neither the layers after it nor GetTime", function()
       harness.realTime(function(at: (seconds: number) -> ())
         const built = fresh()
