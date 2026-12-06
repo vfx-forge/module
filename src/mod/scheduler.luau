@@ -604,7 +604,7 @@ function scheduler.reel(): Reel
   local reel: Reel
 
   -- each piece kept from sight, by what its LocalTransparencyModifier was
-  const kept: { [Instance]: number } = setmetatable({}, { __mode = "k" }) :: any
+  const kept: { [Instance]: number } = {}
 
   const function bring(inst: Instance)
     const was = kept[inst]
