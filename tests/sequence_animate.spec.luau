@@ -26,7 +26,11 @@ type Options = {
   -- no load seam: the module's own load runs
   real: boolean?,
   owner: string?,
+  -- each model's owner, over `owner`
+  owners: { [Model]: string }?,
   replicated: Fake?,
+  -- the animation's own Loop flag, as its KeyframeSequence was saved
+  looped: boolean?,
   -- ids the game may not use: their tracks never get a Length
   refused: { [number]: boolean }?,
 }
@@ -94,6 +98,8 @@ const function hostOf(given: Options?): (any, { Call }, { Call })
       track.Length = 0
     end
 
+    track.Looped = opts.looped == true
+
     table.insert(loads, { model = model, id = id, track = track })
 
     return track
@@ -105,8 +111,8 @@ const function hostOf(given: Options?): (any, { Call }, { Call })
     enable = function() end,
     disable = function() end,
     load = if opts.real then nil else load,
-    ownerOf = function()
-      return opts.owner
+    ownerOf = function(model: Model)
+      return if opts.owners and opts.owners[model] then opts.owners[model] else opts.owner
     end,
     find = function(model: Model, id: number): any
       table.insert(finds, { model = model, id = id, track = opts.replicated })
@@ -311,11 +317,56 @@ harness.suite(function()
       handle:Clear()
     end)
 
-    test("a second loaded rig stops on a lap wrap and starts at its start frame again", function()
-      const handle, driver, second = pair(12)
+    test("a loaded track plays once, whatever its animation's Loop flag, so one Play emits once", function()
+      const host, loads = hostOf({ looped = true })
+      const handle = player.new(exported({ { "notk", { animation_id = 123 } } }), host):Play({
+        origin = CFrame.new(),
+        rigs = { notk = { model = harness.make("Model") } },
+      })
+      const fired = hits(handle)
+      const track = loads[1].track :: Fake
 
+      expect(track.Looped).toBe(false)
+
+      -- the asset's own flag landing after the load
+      track.Looped = true
+      frames(1)
+
+      expect(track.Looped).toBe(false)
+
+      track.TimePosition = 0.5
+      frames(1)
+      track.TimePosition = 1.95
+      frames(1)
+
+      -- not looped, the engine stops it at its end
+      track.IsPlaying = false
+      track.TimePosition = 2
+      frames(2)
+
+      expect(#fired).toBe(1)
+      expect(handle:IsPlaying()).toBe(false)
+      expect(track.plays).toBe(1)
+      expect(track.destroyed).toBe(1)
+    end)
+
+    test("a second loaded rig stops on a lap wrap of an adopted track and starts at its start frame again", function()
+      const driver = fake()
+      const mapped = harness.make("Model") :: Model
+
+      driver.IsPlaying = true
       driver.Looped = true
       driver.Length = 1
+
+      const host, loads = hostOf({ owners = { [mapped] = "other" }, replicated = driver })
+      const handle = player
+        .new(exported({ { "notk", { animation_id = 123 } }, { "R6", { animation_id = 456, start = 12 } } }), host)
+        :Play({
+          origin = CFrame.new(),
+          rigs = { notk = { model = mapped }, R6 = { model = harness.make("Model") } },
+        })
+      const second = loads[1].track :: Fake
+
       driver.TimePosition = 0.5
       frames(1)
 

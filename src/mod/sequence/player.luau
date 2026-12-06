@@ -480,6 +480,10 @@ const function animationOf(host: Host, group: format.Group, model: Model): (Anim
     return nil, false
   end
 
+  -- one press plays once, as the sequencer previews it, whatever the
+  -- KeyframeSequence's Loop said; set again once the asset lands
+  result.Looped = false
+
   return result, true
 end
 
@@ -1086,6 +1090,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     for each, group in loading do
       if each.Length > 0 then
         loading[each] = nil
+        each.Looped = false
 
         continue
       end
