@@ -41,6 +41,10 @@ export type Ages = {
   -- drawn while it is enabled
   flow: (dt: number) -> (),
 
+  -- elapsed jumps to `seconds`, the births counted as a steady Rate would
+  -- have made them by then, and nothing is drawn
+  skip: (seconds: number) -> (),
+
   -- every particle alive now put in the air at its age, held still. the
   -- copies are made hidden and revealed in place of the last show's on a
   -- later render step, a flipbook copy run to its cell then
@@ -404,7 +408,7 @@ end
 -- share of its life it has lived on, at the place and velocity it would have
 -- then, the engine reading every property of a particle's emitter as it
 -- spawns, so one emitter places one particle a frame (measured 2026-12-05)
-function rebirth.new(obj: ParticleEmitter, random: Random): Ages
+function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   const births: { Birth } = {}
   const copies: { Copy } = {}
   const ticked: { number } = {}
@@ -422,6 +426,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
   local thawing = false
 
   local carry = 0
+  local count = 0
   local held = true
 
   -- the emitter's full name once it first showed, which a copy of it made
@@ -477,6 +482,11 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
   end
 
   const function draw(terms: Terms, born: number)
+    count += 1
+
+    -- with a key, birth number `count` draws from its own Random
+    const random = if keyed ~= nil then aging_common.keyed(keyed, count) else random
+
     if #births >= MAX_BIRTHS then
       return
     end
@@ -864,6 +874,11 @@ function rebirth.new(obj: ParticleEmitter, random: Random): Ages
 
       ages.elapsed += dt
       prune()
+    end,
+
+    skip = function(seconds: number)
+      ages.elapsed = seconds
+      count, carry = aging_common.skip(obj.Rate, seconds)
     end,
 
     show = function()

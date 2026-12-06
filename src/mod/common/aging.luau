@@ -9,6 +9,8 @@ const MAX_POINTS = 20
 -- a drag this close to 0 is none
 const STILL = 1e-9
 
+const SEED_RANGE = 2147483648
+
 const common = {}
 
 common.MAX_POINTS = MAX_POINTS
@@ -155,6 +157,27 @@ function common.ticks(carry: number, rate: number, dt: number, ages: { number })
   end
 
   return reached - math.floor(reached)
+end
+
+-- the whole births a steady `rate` has made after `seconds`, and the carry
+-- left, which is what `ticks` from 0 over the same time would have left
+function common.skip(rate: number, seconds: number): (number, number)
+  if rate <= 0 or seconds <= 0 then
+    return 0, 0
+  end
+
+  const total = rate * seconds
+  const whole = math.floor(total)
+
+  return whole, total - whole
+end
+
+-- a Random that depends only on the two integers, so birth number `index` of
+-- a run seeded `seed` draws the same wherever the run started
+function common.keyed(seed: number, index: number): Random
+  const mixed = bit32.bxor((seed * 73856093) % SEED_RANGE, (index * 19349663) % SEED_RANGE)
+
+  return Random.new(mixed)
 end
 
 return common
