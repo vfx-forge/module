@@ -3,6 +3,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local particle_motion = require("@mod/particle_motion")
 
+local turns_common = require("@mod/common/turns")
 local aging_common = require("@mod/common/aging")
 local particle_cell_common = require("@mod/common/particle_cell")
 
@@ -80,14 +81,14 @@ type Copy = {
 
 -- a flipbook particle in the air as play started, which no copy can run on
 -- with its cell: the copy drawing it on screen, the ones on their way to
--- take its place, and whether the last frame's budget passed it by
+-- take its place, and the turn of the reveal step it was last emitted on
 type Handover = {
   birth: Birth,
   shown: Copy?,
   emitted: Copy?,
   born: Copy?,
   thawed: Copy?,
-  skipped: boolean,
+  served: number,
 }
 
 -- what every copy of one show, or of one frame of a handover, reads off the
@@ -237,13 +238,17 @@ end
 -- every emitter alive, by what it answers the reveal step: `stage` takes
 -- its step, answering whether it has more to take, `unseen` is whether what
 -- it should show is not on screen yet, `drop` gives up every show on its
--- way, and `hand` emits the next copy of each particle it hands over until
--- os.clock passes `deadline`, answering whether it reached them all
+-- way, `hand` emits the next copy of each particle it hands over, the
+-- longest waiting first, until os.clock passes `deadline` on reveal step
+-- `turn`, `quit` gives up the handover and every show, clearing every copy
+-- they hold, and `served` is the turn it was last handed some of the budget
 type State = {
   stage: (deltaTime: number, frame: number?) -> boolean,
   unseen: () -> boolean,
   drop: () -> (),
-  hand: (deadline: number) -> boolean,
+  hand: (deadline: number, turn: number) -> (),
+  quit: () -> (),
+  served: number,
 }
 
 const STATES: { [State]: true } = {}
@@ -289,9 +294,17 @@ const HANDOVER_BUDGET = 0.002
 -- revealed on the third
 const HANDOVER_LEAD = 3
 
--- the emitters handing particles over, the first served first: one the
--- budget cut short leads the next frame
+-- the emitters handing particles over, served each reveal step the longest
+-- waiting first, so one that takes the whole budget leaves the next to the
+-- others; and the emitters, the turns they were last served on and the
+-- order of one step
 const HANDING: { State } = {}
+const SERVING: { State } = {}
+const WAITS: { number } = {}
+const ORDER: { number } = {}
+
+-- the reveal steps run, by which the longest waiting is told
+local turn = 0
 
 -- whether the reveal step is bound, and the clock it last ran at
 local bound = false
@@ -356,7 +369,7 @@ const function serve(deltaTime: number)
     const ok, busy = pcall(state.stage, deltaTime, frame)
 
     if not ok then
-      pcall(state.drop)
+      pcall(state.quit)
     end
 
     if not ok or not busy then
@@ -390,31 +403,36 @@ const function serve(deltaTime: number)
 
   rebirth.spent += os.clock() - started
 
-  -- a handover is play's, not a show's, so it spends a budget of its own
+  -- the handover's emits are play's, not a show's, and spend a budget of
+  -- their own
+  turn += 1
+
   if #HANDING == 0 then
     return
   end
 
   const deadline = os.clock() + HANDOVER_BUDGET
 
+  table.clear(SERVING)
+  table.clear(WAITS)
+
   for i, state in HANDING do
-    const ok, whole = pcall(state.hand, deadline)
+    SERVING[i] = state
+    WAITS[i] = state.served
+  end
 
-    if not ok then
-      pcall(state.drop)
-
+  for _, i in turns_common.order(WAITS, ORDER) do
+    if os.clock() >= deadline then
       break
     end
 
-    if whole then
-      continue
-    end
+    const state = SERVING[i]
 
-    for _ = 1, i - 1 do
-      table.insert(HANDING, table.remove(HANDING, 1))
-    end
+    state.served = turn
 
-    break
+    if not pcall(state.hand, deadline, turn) then
+      pcall(state.quit)
+    end
   end
 end
 
@@ -595,14 +613,18 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
   -- render step's last delta, and where they stood once play paused, which
   -- play runs on from unless a show came since
   const handovers: { Handover } = {}
+  const waits: { number } = {}
+  const order: { number } = {}
   local played = 0
   local pace = 0
   local stride = 0
   local paused: number? = nil
 
   -- whether every particle alive was drawn by Forge for a show, rather than
-  -- some born in play and drawn by the engine
+  -- some born in play and drawn by the engine, and the particles a pause
+  -- took from the handover, which play hands over again
   local owned = false
+  const cut: { Birth } = {}
 
   -- the same as `before` and `retries`, for the handover's thaws
   local handBefore: number? = nil
@@ -848,16 +870,18 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
   -- the handover ended where it stands: each particle held still at the
   -- copy it shows, which the next show replaces, and played on from there
-  -- if play goes on first
+  -- if play goes on first, one with no copy up yet among them
   const function stopHandover()
     if #handovers == 0 then
       return
     end
 
     paused = played
+    table.clear(cut)
 
     for _, entry in handovers do
       spendHandover(entry)
+      table.insert(cut, entry.birth)
 
       const copy = entry.shown
 
@@ -868,6 +892,23 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     end
 
     table.clear(handovers)
+    delist(state)
+  end
+
+  -- the handover given up with every copy it holds cleared, as a step of it
+  -- failed: held still, they would stand frozen while play runs
+  const function quitHandover()
+    for _, entry in handovers do
+      spendHandover(entry)
+
+      if entry.shown ~= nil then
+        spendOne(entry.shown)
+      end
+    end
+
+    table.clear(handovers)
+    table.clear(cut)
+    paused = nil
     delist(state)
   end
 
@@ -1235,57 +1276,53 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
   -- the next copy of every particle handed over, emitted hidden at the age
   -- it is drawn at HANDOVER_LEAD frames on, the last frame's delta taken
-  -- for each of them. the ones the budget passed by last frame go first,
-  -- then the youngest, so past the budget the oldest keep their copy a frame
-  const function hand(deadline: number): boolean
+  -- for each of them. the longest waiting go first, the youngest of those
+  -- first, so past the budget each waits its turn and none waits for good
+  const function hand(deadline: number, now: number)
     if #handovers == 0 then
-      return true
+      return
     end
 
     const scene = sceneOf()
 
     if scene == nil then
-      return true
+      return
     end
 
     dress()
 
     const ahead = played + HANDOVER_LEAD * stride * pace
-    local whole = true
 
-    for pass = 1, 2 do
-      const first = pass == 1
+    table.clear(waits)
 
-      for _, entry in handovers do
-        if entry.skipped ~= first or entry.emitted ~= nil then
-          continue
-        end
-
-        const age = ahead - entry.birth.born
-
-        if age >= entry.birth.life then
-          entry.skipped = false
-
-          continue
-        end
-
-        if not whole or os.clock() >= deadline then
-          whole = false
-          entry.skipped = true
-
-          continue
-        end
-
-        const copy = make()
-
-        pose(scene, copy, entry.birth, age)
-        copy.emitter:Emit(1)
-        entry.emitted = copy
-        entry.skipped = false
-      end
+    for i, entry in handovers do
+      waits[i] = entry.served
     end
 
-    return whole
+    for _, i in turns_common.order(waits, order) do
+      const entry = handovers[i]
+
+      if entry.emitted ~= nil then
+        continue
+      end
+
+      const age = ahead - entry.birth.born
+
+      if age >= entry.birth.life then
+        continue
+      end
+
+      if os.clock() >= deadline then
+        return
+      end
+
+      const copy = make()
+
+      pose(scene, copy, entry.birth, age)
+      copy.emitter:Emit(1)
+      entry.emitted = copy
+      entry.served = now
+    end
   end
 
   const function handTo(birth: Birth, copy: Copy?)
@@ -1295,15 +1332,15 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       emitted = nil,
       born = nil,
       thawed = nil,
-      skipped = false,
+      served = 0,
     })
   end
 
   -- play takes over the flipbook particles, which no copy can run on with
   -- its cell, from where they stand or from where a pause left them: since
   -- a show every one alive, its copy on screen kept until the first one
-  -- handed over takes its place, else only the ones with a copy, the rest
-  -- being the engine's
+  -- handed over takes its place, else the ones the pause took from the
+  -- handover, the rest being the engine's
   const function handOver()
     const start = paused or ages.elapsed
     const mine: { [Birth]: Copy } = {}
@@ -1338,9 +1375,9 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
         end
       end
     else
-      for birth, copy in mine do
+      for _, birth in cut do
         if start - birth.born < birth.life then
-          handTo(birth, copy)
+          handTo(birth, mine[birth])
           mine[birth] = nil
         end
       end
@@ -1351,6 +1388,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
     end
 
     owned = false
+    table.clear(cut)
 
     if #handovers == 0 then
       return
@@ -1378,12 +1416,20 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
 
     drop = drop,
     hand = hand,
+
+    quit = function()
+      quitHandover()
+      drop()
+    end,
+
+    served = 0,
   }
 
   const function place()
     stopHandover()
     paused = nil
     owned = true
+    table.clear(cut)
 
     prune()
     dress()
@@ -1518,6 +1564,7 @@ function rebirth.new(obj: ParticleEmitter, random: Random, keyed: number?): Ages
       table.clear(births)
       table.clear(shown)
       table.clear(spare)
+      table.clear(cut)
     end,
   }
 
