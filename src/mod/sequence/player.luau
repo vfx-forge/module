@@ -704,6 +704,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   local holder: Folder? = nil
   local compute: scheduler.Handle
   local emitting: scheduler.Handle
+  local framing: scheduler.Handle? = nil
 
   -- one entry per keyed part row, so its movement can be set before it is out
   for _, item in plan.parts do
@@ -1104,6 +1105,10 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     compute:Disconnect()
     emitting:Disconnect()
 
+    if framing then
+      framing:Disconnect()
+    end
+
     if drive then
       drive.stop()
     end
@@ -1251,13 +1256,11 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     movement.apply(byName, parts, state.frame)
 
-    -- in compute, ahead of the shake phase, so a camera shake lands on top.
-    -- measured 2026-12-07 in a Play test: the camera scripts' deferred
-    -- CameraType handler runs between render step bindings, so a camera taken
-    -- here is not placed again at Camera priority, and one handed back here
-    -- is placed by them in this frame, from the player's own view. written
-    -- in the late half instead, the hand back held the shot's last frame for
-    -- one frame and the player's view turned to the shot's
+    -- taken and handed back in compute, so with immediate signals the
+    -- camera scripts place a handed back camera in this frame from the
+    -- player's own view; handed back in the late half, the shot's last frame
+    -- held one frame more and the view turned to the shot's (measured
+    -- 2026-12-07 in Play tests)
     if drive then
       drive.step(state.frame)
     end
@@ -1276,6 +1279,19 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       finish()
     end
   end, 0, nil, false, clock.REAL)
+
+  -- the view written again after the camera scripts and ahead of the
+  -- shake's own step, so a shake still lands on top
+  if drive then
+    framing = scheduler.add("shake", function()
+      const ok, err = pcall(drive.restate)
+
+      if not ok then
+        logger.warn(`{data.name} stopped playing: {err}`)
+        finish()
+      end
+    end, -1, nil, false, clock.REAL)
+  end
 
   -- in the emit phase, as a loop's ticks are, so a copy's pieces start with
   -- the frame's other emits
