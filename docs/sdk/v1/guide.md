@@ -180,6 +180,8 @@ A module that fails to load, throws in `params` or breaks a rule is refused with
 
 To say an effect cannot play, call `error(text)`: it is reported once per instance and the effect ends. To say something went wrong that the effect recovers from, call `sdk.warn(ctx, text)`: it is logged once per instance and text, and the effect plays on. Give `sdk.warn` a fixed sentence with no changing number in it, since every distinct text is logged and kept.
 
+Each is told as a short headline in the effect's display name and its own words: `Ground Crack warned` and the text, `Ground Crack can't play here` and `Baseplate has studs`, or `Spark Burst failed` and `Line 42: attempt to index nil with 'Position'`. A failure keeps only the first line of its message, named by its line in your module; an sdk call refusing what you handed it is named by the line of yours that made the call. A warning that opens by naming the effect again, as `GroundCrack: ...` or `GroundCrack cannot play here: ...`, has that lead folded into the headline, so write the reason after it as a sentence a user can act on. Everywhere, each is logged once as one warning in the Output, naming the instance it played on, with no stack trace. In Studio's editor with VFX Forge open, it also shows once as a notice, with a Select button for the instance.
+
 ## Where it runs
 
 `sdk.context()` answers `"edit"` in Studio's editor, and `"client"` or `"server"` in a running game.

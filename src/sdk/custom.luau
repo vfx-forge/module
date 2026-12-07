@@ -332,15 +332,6 @@ function custom.clear()
   end
 end
 
--- a host's sentence added to every failure a custom effect reports, as the
--- plugin says what its sandbox refused. nil takes it away, and the game never
--- sets one, so there a failure reads as the engine wrote it
-function custom.annotate(fn: ((message: string) -> string?)?)
-  for _, facade in load.VERSIONS do
-    facade.annotate(fn)
-  end
-end
-
 -- the host that runs sdk.parallel's jobs on its own threads; nil takes it away, and the game never sets one, so there
 -- the jobs run in turn on the effect's thread
 function custom.parallel(fn: ((kernel: ModuleScript, jobs: { any }) -> { any })?)

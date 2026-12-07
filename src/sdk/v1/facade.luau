@@ -23,6 +23,8 @@ local containers = require("@srv/containers")
 
 local workers = require("../workers")
 
+local notices = require("@root/sdk/notices")
+
 local color = require("@mod/color/color")
 
 local Bezier = require("@obj/Bezier")
@@ -107,9 +109,6 @@ type live = {
 
 local LIVE: { [any]: live } = setmetatable({}, { __mode = "k" }) :: any
 
--- a host's sentence for a reported failure, which only the plugin sets
-local annotate: ((message: string) -> string?)? = nil
-
 -- runs a kernel module's jobs on threads of the host's own, which only the plugin sets; without one they run in turn
 -- on the effect's thread
 local parallelHost: ((kernel: ModuleScript, jobs: { any }) -> { any })? = nil
@@ -124,13 +123,41 @@ local capturing: { any }? = nil
 -- what every curve the facade makes is, told apart from any other table by it
 local CURVE = getmetatable(curve.new(1, "linear"))
 
--- a traceback for the author's error, and STOP as it came
+-- the start of every chunk name the runtime's own modules run under
+const ROOT = string.match(debug.info(1, "s"), "^(.*)[%./\\]sdk[%./\\]v1[%./\\]facade$")
+
+local function ours(source: string): boolean
+  return source == "[C]" or ROOT ~= nil and string.sub(source, 1, #ROOT) == ROOT
+end
+
+-- the author's error, and STOP as it came. one raised inside the runtime, as
+-- an sdk call refusing what it was handed, is said at the line of the author's
+-- that called into it, the first frame on the stack outside the runtime
 local function trace(err: any)
   if err == STOP then
     return err
   end
 
-  return debug.traceback(tostring(err), 2)
+  const text = tostring(err)
+  const chunk, rest = string.match(text, "^(.-):%d+: (.*)$")
+
+  if chunk == nil or not ours(chunk) then
+    return text
+  end
+
+  for level = 2, 64 do
+    const source, line = debug.info(level, "sl")
+
+    if source == nil then
+      break
+    end
+
+    if not ours(source) and line ~= nil and line > 0 then
+      return `{source}:{line}: {rest}`
+    end
+  end
+
+  return text
 end
 
 -- the engine spells a vector either way
@@ -366,21 +393,25 @@ local function renamed(text: string, from: string, to: string)
   return table.concat(out)
 end
 
--- the host's sentence after the failure's first line, ahead of its traceback
-local function annotated(text: string): string
-  local ok, sentence = pcall(annotate :: any, text)
+-- the name the effect's card shows, which its notices lead with
+local function nameOf(module: any): string
+  const display = if type(module) == "table" then module.display else nil
+  const id = if type(module) == "table" and type(module.id) == "string" then module.id else "?"
 
-  if not ok or type(sentence) ~= "string" then
-    return text
-  end
-
-  local first, rest = string.match(text, "^([^\n]*)(.*)$")
-  local stop = if string.sub(first :: string, -1) == "." then " " else ". "
-
-  return `{first}{stop}{sentence}{rest}`
+  return notices.name(if type(display) == "table" and type(display.name) == "string" then display.name else id)
 end
 
--- the failure warned about once per module and instance, and the effect ended
+-- one short line in the Output, never a stack trace, and with a host
+-- listening a notice too, as plain data the host reads on its own thread
+local function told(ctx: any, headline: string, body: string, level: "warning" | "error")
+  const path = ctx.ref:GetFullName()
+  const id = if type(ctx.effect) == "table" then ctx.effect.id else "?"
+
+  logger.brief(notices.line(headline, path, body))
+  notices.push(id, headline, body, path, ctx.ref, level)
+end
+
+-- the failure told once per module and instance, and the effect ended
 local function report(ctx: any, err: any)
   local scope = ctx.scope
 
@@ -399,19 +430,17 @@ local function report(ctx: any, err: any)
   if not seen[ctx.ref] then
     seen[ctx.ref] = true
 
-    local id = if module ~= nil then module.id else "?"
-    local text = tostring(err)
+    -- the message's first line alone
+    local text = string.match(tostring(err), "^[^\n]*") :: string
     local alias = ALIASES[module]
 
-    if alias ~= nil then
+    if alias ~= nil and alias.from ~= "" then
       text = renamed(text, alias.from, alias.to)
     end
 
-    if annotate ~= nil then
-      text = annotated(text)
-    end
+    const headline, body = notices.failed(nameOf(module), text, if alias ~= nil then alias.to else nil)
 
-    logger.warn(`custom effect {id} failed on {ctx.ref:GetFullName()}: {text}`)
+    told(ctx, headline, body, "error")
   end
 
   lifetime.kill(scope)
@@ -914,9 +943,20 @@ function v1.warn(view: any, text: string)
 
   texts[text] = true
 
-  local id = if module ~= nil then module.id else "?"
+  const source = ALIASES[module]
+  const name = nameOf(module)
 
-  logger.warn(`custom effect {id} on {ctx.ref:GetFullName()}: {text}`)
+  -- the names a lead of the author's own may give the effect by again
+  const names = {
+    name,
+    if module ~= nil then module.id else nil,
+    ctx.ref.Name,
+    if source ~= nil then string.match(source.to, "([^%.]+)$") else nil,
+  }
+
+  const headline, body = notices.said(name, text, names :: { string })
+
+  told(ctx, headline, body, "warning")
 end
 
 function v1.lock(view: any)
@@ -1315,19 +1355,10 @@ local facade = {}
 facade.sdk = v1
 facade.seams = seams
 
--- a module whose source runs under the name `from` reports its failures
--- naming `to`, the path it really lives at
+-- the path `to` a module really lives at, which its failures are told by; a
+-- `from` other than "" is the name its source runs under, spelled as `to`
 function facade.alias(module: any, from: string, to: string)
-  if from == "" then
-    return
-  end
-
   ALIASES[module] = { from = from, to = to }
-end
-
--- the sentence a host adds to every failure it reports, nil for none
-function facade.annotate(fn: ((message: string) -> string?)?)
-  annotate = fn
 end
 
 -- the host that runs sdk.parallel's jobs, nil to run them in turn

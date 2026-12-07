@@ -2123,7 +2123,7 @@ harness.suite(function()
       end)
 
       expect(#warnings).toBe(1)
-      expect(string.find(warnings[1], "ReplicatedStorage.MyEffect:20: emit boom", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[1], "Line 20: emit boom", 1, true) ~= nil).toBe(true)
 
       -- another clone whose name only starts with this one's is left alone
       expect(string.find(warnings[1], `then {alias}1:3`, 1, true) ~= nil).toBe(true)
@@ -2147,7 +2147,7 @@ harness.suite(function()
       end)
 
       expect(#warnings).toBe(1)
-      expect(string.find(warnings[1], "VFXForgeEffects.MyEffect_4:20: emit boom", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[1], "MyEffect_4 line 20: emit boom", 1, true) ~= nil).toBe(true)
     end)
   end)
 
@@ -2189,42 +2189,7 @@ harness.suite(function()
       return warnings[1]
     end
 
-    test(
-      "a host's sentence follows the error's first line once, and a failure it says nothing about is as it was",
-      function()
-        fresh()
-
-        local asked = 0
-
-        custom.annotate(function(message: string)
-          asked += 1
-
-          if string.find(message, "lacking capability Network", 1, true) then
-            return "Turn Network on."
-          end
-
-          return nil
-        end)
-
-        custom.add("a", failing("net", REFUSAL), "ReplicatedStorage.Net")
-        custom.add("b", failing("plain", "boom"), "ReplicatedStorage.Plain")
-
-        local net = warned("net")
-        local plain = warned("plain")
-
-        custom.annotate(nil)
-
-        local first = string.split(net, "\n")[1]
-
-        expect(string.sub(first, -#`{REFUSAL}. Turn Network on.`)).toBe(`{REFUSAL}. Turn Network on.`)
-        expect(select(2, string.gsub(net, "Turn Network on%.", ""))).toBe(1)
-        expect(string.find(plain, "boom", 1, true) ~= nil).toBe(true)
-        expect(string.find(plain, "Turn Network on", 1, true)).toBe(nil)
-        expect(asked).toBe(2)
-      end
-    )
-
-    test("with no host sentence set, a failure reads as the engine wrote it", function()
+    test("a failure reads as the engine wrote it", function()
       fresh()
 
       custom.add("a", failing("net", REFUSAL), "ReplicatedStorage.Net")
@@ -2233,23 +2198,6 @@ harness.suite(function()
 
       expect(string.find(net, REFUSAL, 1, true) ~= nil).toBe(true)
       expect(string.find(net, `{REFUSAL}.`, 1, true)).toBe(nil)
-    end)
-
-    test("a sentence that throws leaves the failure as it was", function()
-      fresh()
-
-      custom.annotate(function()
-        error("sentence boom")
-      end)
-
-      custom.add("a", failing("net", REFUSAL), "ReplicatedStorage.Net")
-
-      local net = warned("net")
-
-      custom.annotate(nil)
-
-      expect(string.find(net, REFUSAL, 1, true) ~= nil).toBe(true)
-      expect(string.find(net, "sentence boom", 1, true)).toBe(nil)
     end)
 
     test("kill ends every custom effect still playing and puts back what it wrote, and leaves a built-in", function()
