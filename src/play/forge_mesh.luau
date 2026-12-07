@@ -1765,6 +1765,16 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     end
   end
 
+  -- an editor open on the template plays what it holds now, not what was
+  -- last stored
+  const draft = forge_mesh.drafts[template]
+
+  if draft ~= nil then
+    for name, value in draft do
+      rows[name] = value
+    end
+  end
+
   -- every piece runs on the effect's clock, so one TimeScale track paces them
   -- all
   utility.speedFrom(scope, ctx.constant, rows.TimeScale)

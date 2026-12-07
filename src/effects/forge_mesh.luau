@@ -223,6 +223,13 @@ forge_mesh.engine = {
 -- a spec lowers max, nothing else writes either
 forge_mesh.pieces = { live = 0, max = 500 }
 
+-- rows an editor holds in place of a template's stored ones while it is open
+-- (the States list, the Path curve, decoded), by template. only the plugin's
+-- own copy of the runtime is handed any, and an emit reads them over the
+-- template's attributes, so a looped preview plays an edit before it is
+-- applied
+forge_mesh.drafts = setmetatable({}, { __mode = "k" }) :: { [Instance]: { [string]: any } }
+
 forge_mesh.PATH_TAG = PATH_TAG
 
 forge_mesh.id = "forge_mesh"
