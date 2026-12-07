@@ -1,10 +1,23 @@
 const rng = require("@mod/lightning/rng")
 const path = require("@mod/lightning/path")
 const harness = require("@tests/harness")
+const path_curve = require("@mod/common/path_curve")
 const describe, test, expect = harness.describe, harness.test, harness.expect
 
 const ORIGIN = vector.create(1, 2, 3)
 const FINISH = vector.create(9, -4, 20)
+
+const RIGHT = vector.create(1, 0, 0)
+const UP = vector.create(0, 1, 0)
+const BACK = vector.create(0, 0, 1)
+
+-- a 20 stud bolt straight down in the lightning's space, bulging out along +X
+const ARC = (
+  path_curve.fromPlain({
+    { position = { 0, 0, 0 }, right = { 6, -6, 0 } },
+    { position = { 0, -20, 0 }, left = { 6, 6, 0 } },
+  })
+) :: path_curve.Curve
 
 const function spec(detail: number, forks: number)
   return { detail = detail, forks = forks, forkLength = 0.5, jagged = 0.15 }
@@ -558,6 +571,222 @@ harness.suite(function()
     test("refits", function()
       expect(path.refits(ORIGIN, ORIGIN + vector.create(0.005, 0, 0))).toBe(false)
       expect(path.refits(ORIGIN, ORIGIN + vector.create(0, 0.02, 0))).toBe(true)
+    end)
+  end)
+
+  describe("bend", function()
+    const function near(a: vector, b: vector, tolerance: number): boolean
+      return vector.magnitude(a - b) <= tolerance
+    end
+
+    test("an unset Path leaves the bolt straight", function()
+      const straight = path_curve.fromPlain({ { position = { 0, 0, 0 } }, { position = { 0, -20, 0 } } })
+
+      expect(path.bend(straight :: path_curve.Curve)).toBe(nil)
+      expect(path.bend(ARC) ~= nil).toBe(true)
+    end)
+
+    test("a bend whose ends meet has no chord to fit and leaves the bolt straight", function()
+      const loop = path_curve.fromPlain({
+        { position = { 0, 0, 0 }, right = { 5, 0, 0 } },
+        { position = { 0, 0.001, 0 }, left = { 0, 5, 0 } },
+      })
+
+      expect(path.bend(loop :: path_curve.Curve)).toBe(nil)
+    end)
+
+    test("a bolt along the drawn chord lays the curve as drawn", function()
+      const bend = path.bend(ARC) :: path.Bend
+      const finish = ORIGIN + vector.create(0, -20, 0)
+
+      path.place(bend, ORIGIN, finish, RIGHT, UP, BACK)
+
+      local exact = true
+
+      for i = 0, 10 do
+        const share = i / 10
+
+        if not near(path.along(bend, share), ORIGIN + bend.bezier:atUniform(share), 1e-4) then
+          exact = false
+        end
+      end
+
+      expect(exact).toBe(true)
+      expect(bend.scale).toBe(1)
+      -- the bulge stands out along +X, where it was drawn
+      expect(path.along(bend, 0.5).x - ORIGIN.x > 3).toBe(true)
+    end)
+
+    test("the curve's ends land on the bolt's ends wherever the end goes", function()
+      local landed = true
+      const bend = path.bend(ARC) :: path.Bend
+      const ends = {
+        vector.create(9, -4, 20),
+        vector.create(0, 30, 0),
+        vector.create(1, 2.0001, -40),
+        vector.create(-7, -18, 0.5),
+        ORIGIN + vector.create(0, 20, 0),
+      }
+
+      for _, finish in ends do
+        path.place(bend, ORIGIN, finish, RIGHT, UP, BACK)
+
+        if not near(path.along(bend, 0), ORIGIN, 1e-4) or not near(path.along(bend, 1), finish, 1e-4) then
+          landed = false
+        end
+      end
+
+      expect(landed).toBe(true)
+    end)
+
+    test("the curve keeps its proportions, scaled by the bolt's length over the drawn chord", function()
+      const bend = path.bend(ARC) :: path.Bend
+      const finish = ORIGIN + vector.create(0, 0, -40)
+
+      path.place(bend, ORIGIN, finish, RIGHT, UP, BACK)
+
+      const middle = path.along(bend, 0.5)
+      const chord = (finish - ORIGIN) / 40
+      const rel = middle - ORIGIN
+      const away = vector.magnitude(rel - chord * vector.dot(rel, chord))
+
+      path.place(bend, ORIGIN, ORIGIN + vector.create(0, -20, 0), RIGHT, UP, BACK)
+
+      const drawnMiddle = path.along(bend, 0.5) - ORIGIN
+      const drawnAway = vector.magnitude(drawnMiddle - UP * vector.dot(drawnMiddle, UP))
+
+      expect(math.abs(away - drawnAway * 2) < 1e-3).toBe(true)
+    end)
+
+    test("the bolt's axes carry the drawn curve, so a turned lightning bulges its own way", function()
+      const bend = path.bend(ARC) :: path.Bend
+      -- the lightning turned a quarter about Y: its +X is the world's -Z
+      const right, up, back = vector.create(0, 0, -1), UP, vector.create(1, 0, 0)
+
+      path.place(bend, ORIGIN, ORIGIN + vector.create(0, -20, 0), right, up, back)
+
+      const bulge = path.along(bend, 0.5) - ORIGIN
+
+      expect(bulge.z < -3).toBe(true)
+      expect(math.abs(bulge.x) < 1e-4).toBe(true)
+    end)
+
+    test("a bolt running back along the drawn chord stays finite", function()
+      const bend = path.bend(ARC) :: path.Bend
+      const finish = ORIGIN + vector.create(0, 20, 0)
+
+      path.place(bend, ORIGIN, finish, RIGHT, UP, BACK)
+
+      local fine = true
+
+      for i = 0, 8 do
+        if not finite(path.along(bend, i / 8)) then
+          fine = false
+        end
+      end
+
+      expect(fine).toBe(true)
+      expect(near(path.along(bend, 1), finish, 1e-4)).toBe(true)
+    end)
+
+    test("a bent bolt runs from origin to end along the curve, its zigzags within Jagged of it", function()
+      const bend = path.bend(ARC) :: path.Bend
+      local exact = true
+      local bounded = true
+
+      for seed = 1, 30 do
+        const shape = path.make(rng.generator(seed * 7919 + 100003), spec(16, 3))
+
+        path.place(bend, ORIGIN, FINISH, RIGHT, UP, BACK)
+
+        const fitted = path.fit(shape, ORIGIN, FINISH, nil, bend)
+        const main = fitted[1]
+        const length = bend.arc * bend.scale
+
+        if main[1] ~= ORIGIN or main[#main] ~= FINISH then
+          exact = false
+        end
+
+        for i, p in main do
+          if not near(p, path.along(bend, (i - 1) / (#main - 1)), 0.15 * length * 1.0001) then
+            bounded = false
+          end
+        end
+      end
+
+      expect(exact).toBe(true)
+      expect(bounded).toBe(true)
+    end)
+
+    test("a calm bent bolt lies on the curve", function()
+      const bend = path.bend(ARC) :: path.Bend
+      const calm = { detail = 12, forks = 0, forkLength = 0.5, jagged = 0 }
+      const shape = path.make(rng.generator(4242), calm)
+
+      path.place(bend, ORIGIN, FINISH, RIGHT, UP, BACK)
+
+      const main = path.fit(shape, ORIGIN, FINISH, nil, bend)[1]
+      local on = true
+
+      for i, p in main do
+        if not near(p, path.along(bend, (i - 1) / 12), 1e-4) then
+          on = false
+        end
+      end
+
+      expect(on).toBe(true)
+    end)
+
+    test("a bend drawn straight lays what a straight bolt lays", function()
+      const line = path_curve.fromPlain({
+        { position = { 0, 0, 0 }, right = { 0, -5, 0 } },
+        { position = { 0, -20, 0 }, left = { 0, 5, 0 } },
+      })
+      const bend = path.bend(line :: path_curve.Curve) :: path.Bend
+      local same = true
+
+      for seed = 1, 20 do
+        const shape = path.make(rng.generator(seed * 31 + 7), spec(14, 3))
+        const straight = path.fit(shape, ORIGIN, FINISH)
+        const copied = {}
+
+        for c, chain in straight do
+          copied[c] = table.clone(chain)
+        end
+
+        path.place(bend, ORIGIN, FINISH, RIGHT, UP, BACK)
+
+        const bent = path.fit(shape, ORIGIN, FINISH, nil, bend)
+
+        for c, chain in copied do
+          for j, p in chain do
+            if not near(p, bent[c][j], 1e-3) then
+              same = false
+            end
+          end
+        end
+      end
+
+      expect(same).toBe(true)
+    end)
+
+    test("forks leave from the bent main bolt", function()
+      const bend = path.bend(ARC) :: path.Bend
+      const shape = path.make(rng.generator(777), spec(16, 4))
+
+      path.place(bend, ORIGIN, FINISH, RIGHT, UP, BACK)
+
+      const fitted = path.fit(shape, ORIGIN, FINISH, nil, bend)
+      local rooted = true
+
+      for i, fork in shape.forks do
+        if fitted[i + 1][1] ~= fitted[1][fork.root] then
+          rooted = false
+        end
+      end
+
+      expect(#shape.forks > 0).toBe(true)
+      expect(rooted).toBe(true)
     end)
   end)
 end)

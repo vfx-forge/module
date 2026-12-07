@@ -1,3 +1,6 @@
+const Bezier = require("@obj/Bezier")
+const path_curve = require("@mod/common/path_curve")
+
 export type Fork = {
   root: number,
   angle: number,
@@ -14,6 +17,22 @@ export type Shape = {
 }
 export type Fitted = { { vector } }
 
+-- a drawn curve the main bolt follows. the curve is drawn in the lightning's own space, and `place` turns it the
+-- least way that takes its chord onto the bolt's and scales it to the bolt's length, so the shape keeps its
+-- proportions wherever the end goes
+export type Bend = {
+  bezier: Bezier.Bezier,
+  start: vector,
+  chord: vector,
+  span: number,
+  arc: number,
+  origin: vector,
+  x: vector,
+  y: vector,
+  z: vector,
+  scale: number,
+}
+
 const FIRST_ROOT = 3
 const FIRST_KINK = 0.75
 const DECAY = 0.9
@@ -23,6 +42,8 @@ const SIDE = vector.create(1, 0, 0)
 const NEAR_VERTICAL = math.cos(math.rad(25))
 const REFIT_DISTANCE = 0.01
 const CARRY_MIN = 1e-3
+-- a drawn curve whose ends sit this near has no chord to stretch along the bolt
+const SHORT_CHORD = 0.01
 
 -- weights sum to 1 and frequencies are cycles per bolt length, which keeps a joint at speed 2 under a twentieth of jagged per millisecond
 const OCTAVES = {
@@ -243,24 +264,155 @@ const function layForks(shape: Shape, fitted: Fitted, length: number, first: vec
   end
 end
 
-function path.fit(shape: Shape, origin: vector, finish: vector, out: Fitted?): Fitted
+-- a drawn point or direction carried into the world by a placed bend
+const function drawnToWorld(bend: Bend, v: vector): vector
+  return bend.x * v.x + bend.y * v.y + bend.z * v.z
+end
+
+const function pointAt(bend: Bend, share: number): vector
+  return bend.origin + drawnToWorld(bend, bend.bezier:atUniform(share) - bend.start) * bend.scale
+end
+
+-- the main chain along a placed bend: each joint's offsets lie across the curve where it stands, on a frame carried
+-- joint to joint from the chord's, so a bend that runs straight lays what a straight bolt lays
+const function layBent(
+  chain: { vector },
+  offsets: { vector },
+  from: vector,
+  to: vector,
+  bend: Bend,
+  first: vector,
+  second: vector
+)
+  const joints = #offsets
+  const length = bend.arc * bend.scale
+  const bezier = bend.bezier
+  local across = first
+  local side = second
+
+  for i = 1, joints do
+    const share = (i - 1) / (joints - 1)
+    const tangent = drawnToWorld(bend, bezier:tangentUniform(share))
+
+    if vector.magnitude(tangent) > TINY then
+      across = carry(across, side, tangent)
+      side = vector.cross(tangent, across)
+    end
+
+    chain[i] = pointAt(bend, share) + (across * offsets[i].x + side * offsets[i].y) * length
+  end
+
+  chain[1] = from
+  chain[joints] = to
+
+  for i = joints + 1, #chain do
+    chain[i] = nil
+  end
+end
+
+-- how long the main bolt runs, which its zigzags and its forks are a share of
+const function lengthOf(origin: vector, finish: vector, bend: Bend?): number
+  return if bend then bend.arc * bend.scale else vector.magnitude(finish - origin)
+end
+
+-- a curve to bend the main bolt along, or nil for one that leaves it straight: two points and no handle, as an
+-- unset Path reads, or ends too near to stretch between
+function path.bend(curve: path_curve.Curve): Bend?
+  if #curve == 2 and curve[1].right == nil and curve[2].left == nil then
+    return nil
+  end
+
+  const points = path_curve.points(curve)
+  const start = points[1]
+  const chord = points[#points] - start
+  const span = vector.magnitude(chord)
+
+  if span < SHORT_CHORD then
+    return nil
+  end
+
+  const bezier = Bezier.new(points)
+
+  return {
+    bezier = bezier,
+    start = start,
+    chord = chord / span,
+    span = span,
+    arc = bezier:length(),
+    origin = vector.zero,
+    x = SIDE,
+    y = UP,
+    z = vector.create(0, 0, 1),
+    scale = 0,
+  }
+end
+
+-- the bend laid from origin to finish, drawn in the space whose axes are right, up and back: turned the least way
+-- that takes its chord onto the bolt's, and scaled so the chord's ends meet the bolt's
+function path.place(bend: Bend, origin: vector, finish: vector, right: vector, up: vector, back: vector)
+  const toward = finish - origin
+  const distance = vector.magnitude(toward)
+  const drawn = right * bend.chord.x + up * bend.chord.y + back * bend.chord.z
+
+  bend.origin = origin
+  bend.scale = distance / bend.span
+  bend.x, bend.y, bend.z = right, up, back
+
+  if distance < TINY then
+    return
+  end
+
+  const along = toward / distance
+  const cos = vector.dot(drawn, along)
+  local axis = vector.cross(drawn, along)
+  local sin = vector.magnitude(axis)
+
+  if sin > TINY then
+    axis /= sin
+  elseif cos > 0 then
+    return
+  else
+    -- a bolt running back along the drawn chord turns half way round, about an axis square to it
+    axis = frame(drawn)
+    sin = 0
+  end
+
+  const function turn(v: vector): vector
+    return v * cos + vector.cross(axis, v) * sin + axis * (vector.dot(axis, v) * (1 - cos))
+  end
+
+  bend.x, bend.y, bend.z = turn(right), turn(up), turn(back)
+end
+
+-- the point share of the way along a placed bend by distance, 0 to 1
+function path.along(bend: Bend, share: number): vector
+  return pointAt(bend, share)
+end
+
+-- a bend is laid as placed last, for this origin and finish
+function path.fit(shape: Shape, origin: vector, finish: vector, out: Fitted?, bend: Bend?): Fitted
   const fitted: Fitted = out or {}
   const main = fitted[1] or {}
   const first, second = frame(unit(finish - origin))
 
   fitted[1] = main
 
-  lay(main, shape.offsets[1], origin, finish, first, second)
-  layForks(shape, fitted, vector.magnitude(finish - origin), first, second)
+  if bend then
+    layBent(main, shape.offsets[1], origin, finish, bend, first, second)
+  else
+    lay(main, shape.offsets[1], origin, finish, first, second)
+  end
+
+  layForks(shape, fitted, lengthOf(origin, finish, bend), first, second)
 
   return fitted
 end
 
 -- the forks laid again from the main chain as it now stands, so a main bolt moved after its fit carries their roots
-function path.forks(shape: Shape, origin: vector, finish: vector, fitted: Fitted)
+function path.forks(shape: Shape, origin: vector, finish: vector, fitted: Fitted, bend: Bend?)
   const first, second = frame(unit(finish - origin))
 
-  layForks(shape, fitted, vector.magnitude(finish - origin), first, second)
+  layForks(shape, fitted, lengthOf(origin, finish, bend), first, second)
 end
 
 function path.spread(up: vector, right: vector, look: vector, spread: vector, next: () -> number): vector

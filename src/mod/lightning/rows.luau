@@ -1,7 +1,17 @@
 const knob = require("@mod/knob")
 const curves = require("@mod/curves")
+const path_curve = require("@mod/common/path_curve")
+
+-- an unset Path: two points and no handle, which leaves the bolt straight
+const STRAIGHT = (path_curve.fromPlain({ { position = { 0, 0, 0 } }, { position = { 0, -20, 0 } } })) :: path_curve.Curve
 
 const rows = {}
+
+rows.STRAIGHT = STRAIGHT
+
+const function always(): boolean
+  return true
+end
 
 const function notDirection(_: any, attrs: any): boolean
   return attrs.Target ~= "Direction"
@@ -66,7 +76,19 @@ end
 
 rows.layout = {
   { title = "Emit", entries = { "EmitDelay", "EmitDuration", "Count", "Enabled", "Continuous", "Rate" } },
-  { title = "Path", entries = { "Target", "EndPoint", "Length", "Spread", "Reach", "Jagged", "Detail" } },
+  {
+    title = "Path",
+    entries = {
+      "Target",
+      "EndPoint",
+      "Length",
+      "Spread",
+      "Reach",
+      "Jagged",
+      "Detail",
+      { action = "edit_path", label = "Edit Curve" },
+    },
+  },
   { title = "Offset", entries = { "StartOffset", "EndOffset" } },
   { title = "Motion", entries = { "Motion", "Jitter", "FlowSpeed" } },
   { title = "Forks", entries = { "Forks", "ForkLength", "Latch" } },
@@ -113,6 +135,9 @@ rows.attributes = {
   ),
   EndPoint = knob():instance({ "Attachment" }):hidden(notEnd):label("End point"):hint(
     "An attachment anywhere in the place for the bolt to run to and follow. Empty runs to the End attachment inside the lightning."
+  ),
+  Path = knob(STRAIGHT):path():hidden(always):label("Curve"):hint(
+    "The curve the bolt follows from its start to its end, drawn with Edit Curve and stretched to wherever the end is. Two points and no handle keep the bolt straight."
   ),
   Length = knob(20)
     :min(0)
