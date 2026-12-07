@@ -16,6 +16,11 @@ forge_lightning.layout = rows.layout
 forge_lightning.attributes = rows.attributes
 forge_lightning.properties = {}
 
+-- rows an editor holds in place of a lightning's stored ones while it is open (the Path curve, decoded), by ref.
+-- only the plugin's own copy of the runtime is handed any: an emit strikes along what it holds, and a bolt in flight
+-- lays itself along it again as it changes
+forge_lightning.drafts = setmetatable({}, { __mode = "k" }) :: { [Instance]: { [string]: any } }
+
 const function sample(track: any, elapsed: number)
   return if track.animated then track.at(elapsed) else track.value
 end
@@ -38,7 +43,11 @@ const function timing(attrs: any, mine: any?, staying: boolean?)
 end
 
 const play = lazy.unit("forge_lightning", function()
-  return require("@root/play/forge_lightning").bind({ sample = sample, timing = timing })
+  return require("@root/play/forge_lightning").bind({
+    sample = sample,
+    timing = timing,
+    drafts = forge_lightning.drafts,
+  })
 end)
 
 -- a window's last tick can start as it closes and plays a whole bolt after it
