@@ -1256,10 +1256,11 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     movement.apply(byName, parts, state.frame)
 
-    -- taken and handed back in compute, so with immediate signals the
-    -- camera scripts place a handed back camera in this frame from the
-    -- player's own view; handed back in the late half, the shot's last frame
-    -- held one frame more and the view turned to the shot's (measured
+    -- taken and handed back in compute (a natural end hands it back in the
+    -- emit pass, with the play's finish), so with immediate signals the
+    -- camera scripts place a handed back camera by the next frame from the
+    -- player's own view; handed back from the shake phase, the shot's last
+    -- frame held one frame more and the view turned to the shot's (measured
     -- 2026-12-07 in Play tests)
     if drive then
       drive.step(state.frame)

@@ -31,6 +31,17 @@ const function focusOf(cam: any): Vector3?
   return if subject:IsA("Model") then subject:GetPivot().Position else nil
 end
 
+-- the camera types the camera scripts place around the subject each frame.
+-- the rest read where the camera stands (Fixed and Watch take their position
+-- from its CFrame), so a view moved for them stays moved for good
+const AROUND_SUBJECT = {
+  [Enum.CameraType.Custom] = true,
+  [Enum.CameraType.Follow] = true,
+  [Enum.CameraType.Track] = true,
+  [Enum.CameraType.Attach] = true,
+  [Enum.CameraType.Orbital] = true,
+}
+
 -- the view from before the shot, carried as far as its subject moved since.
 -- measured 2026-12-07 in a Play test of a place with deferred signals: the
 -- camera scripts place nothing on the frame the camera is handed back, so
@@ -38,7 +49,7 @@ end
 -- behind it. with immediate signals they place it themselves in that frame,
 -- reading only its look, which this keeps
 const function handedBack(cam: any, hold: Hold): CFrame
-  if hold.cameraType == Enum.CameraType.Scriptable or hold.focus == nil then
+  if not AROUND_SUBJECT[hold.cameraType] or hold.focus == nil then
     return hold.cframe
   end
 
@@ -128,14 +139,17 @@ function camera_drive.new(track: camera_track.Track, cameraOf: () -> any, anchor
       from = taken
     end
 
+    -- kept under a newer holder too, so the frame its holder lets go of the
+    -- camera restates this frame's view rather than an old one
+    placed = from * cframe
+    placedFov = fov
+
     const holders = Held[camera].holders
 
     if holders[#holders] ~= token then
       return
     end
 
-    placed = from * cframe
-    placedFov = fov
     camera.CFrame = placed
     camera.FieldOfView = fov
   end

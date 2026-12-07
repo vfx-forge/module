@@ -237,6 +237,45 @@ harness.suite(function()
       expect(cam.CameraType).toBe(Enum.CameraType.Custom)
     end)
 
+    test("a fixed camera gets its own view back, wherever its subject went", function()
+      const cam = camera()
+      const subject = harness.make("Part") :: Part
+      const drive = camera_drive.new(build(), held(cam), function()
+        return CFrame.new(0, 0, 100)
+      end)
+
+      cam.CameraType = Enum.CameraType.Fixed
+      cam.CameraSubject = subject
+      drive.step(130)
+
+      subject.CFrame = CFrame.new(0, 0, -40)
+      drive.stop()
+
+      expect(cam.CFrame).toBe(HOME)
+      expect(cam.CameraType).toBe(Enum.CameraType.Fixed)
+    end)
+
+    test("an older drive left on top restates its own frame, not one from before it was overtaken", function()
+      const track = build()
+      const cam = camera()
+      const first = camera_drive.new(track, held(cam), function()
+        return CFrame.new(0, 0, 100)
+      end)
+      const second = camera_drive.new(track, held(cam), function()
+        return CFrame.new(50, 0, 0)
+      end)
+
+      first.step(110)
+      second.step(120)
+      first.step(130)
+      second.stop()
+      first.restate()
+
+      expect(near(cam.CFrame, CFrame.new(0, 0, 100) * (camera_track.at(track, 130)))).toBe(true)
+
+      first.stop()
+    end)
+
     test("a camera the game held scriptable gets its own view back, wherever its subject went", function()
       const cam = camera()
       const subject = harness.make("Part") :: Part
