@@ -508,13 +508,19 @@ function play.emit(ctx: any, attrs: any)
 
     place(1)
 
-    -- the curve an open editor holds, which a bolt lays itself along again whenever it changes. one the editor lets
-    -- go keeps the curve it last held: the edit was just applied, or the bolt ends on it soon
+    -- the curve an open editor holds, which a bolt lays itself along again whenever it changes. once the editor
+    -- lets go, a bolt still following its rows goes back to the stored curve, so a cancelled or undone edit leaves
+    -- none on the dropped one; an applied edit is a Path change, which stops it following, and it keeps the curve
+    -- it last held to its end
     const function curveNow(held: path_curve.Curve): path_curve.Curve
       const draft = drafts[ref]
       const drawn = if draft then draft.Path else nil
 
-      return if drawn ~= nil then drawn else held
+      if drawn ~= nil then
+        return drawn
+      end
+
+      return if following then attrs.Path else held
     end
 
     local laid = curveNow(attrs.Path)
