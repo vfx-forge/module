@@ -23,6 +23,7 @@ const riders = require("@mod/lightning/riders")
 const strike = require("@mod/lightning/strike")
 const impacts = require("@mod/lightning/impacts")
 const failures = require("@mod/lightning/failures")
+const emission = require("@mod/lightning/emission")
 const gradient = require("@mod/lightning/gradient")
 const geometry = require("@mod/lightning/geometry")
 const timeline = require("@mod/lightning/timeline")
@@ -71,6 +72,11 @@ const REBUILT = {
   "Jitter",
   "Continuous",
   "Path",
+  "Shape",
+  "ShapeFace",
+  "ShapeStyle",
+  "ShapePartial",
+  "EmissionDirection",
 }
 
 -- the rows each bolt reads for itself: a random modifier on one draws again for every bolt, so the bolts of one emit
@@ -237,6 +243,17 @@ const function endOf(ref: Instance, picked: Attachment?): Attachment?
   const found = ref:FindFirstChild("End")
 
   return if found and found:IsA("Attachment") then found else nil
+end
+
+-- the size of the part the lightning sits in, which its Shape is drawn at; none for any other parent
+const function hostSize(ref: Instance): Vector3
+  const host = ref.Parent
+
+  if host and host:IsA("BasePart") and not host:IsA("Terrain") then
+    return host.Size
+  end
+
+  return Vector3.zero
 end
 
 const function childrenOf(folder: Folder?): { Instance }
@@ -423,10 +440,17 @@ function play.emit(ctx: any, attrs: any)
   const random = lifetime.random(scope)
   const timings = {}
   const mines = {}
+  const placings = {}
+  const shaped = emission.shaped(attrs)
 
   for i = 1, count do
     timings[i] = random:NextInteger(1, SEED_MAX)
     mines[i] = apart(attrs)
+
+    -- drawn only for a shape, so a lightning with none draws what it always did
+    if shaped then
+      placings[i] = random:NextInteger(1, SEED_MAX)
+    end
   end
 
   -- one Highlight covers every bolt of the emit, so they all disappear together once the last hold is over, and none
@@ -445,13 +469,27 @@ function play.emit(ctx: any, attrs: any)
     fadeAt = latest
   end
 
-  const function bolt(seed: number, given: { [string]: any })
+  const function bolt(seed: number, given: { [string]: any }, placing: number?)
     local mine = given
+    -- where the strike showing starts in the Shape, drawn anew for every strike from the bolt's own generator
+    const shape = if placing then emission.of(attrs, Random.new(placing)) else nil
+    local placed: emission.Placement? = nil
+
+    const function place()
+      if shape then
+        placed = emission.place(shape, hostSize(ref))
+      end
+    end
 
     -- the ref's frame moved by the bolt's StartOffset, which everything the bolt fits is measured from. it moves the
-    -- start alone: the end is found from the ref itself
+    -- start alone: the end is found from the ref itself. under Direction a shape's start is the bolt's own frame,
+    -- which it shoots out of
     const function placeOf(shift: Vector3): CFrame
-      return if shift == Vector3.zero then ref.WorldCFrame else ref.WorldCFrame * CFrame.new(shift)
+      return emission.frame(ref.WorldCFrame, placed, shift)
+    end
+
+    const function shiftAt(elapsed: number): Vector3
+      return emission.shift(sample(mine.StartOffset, elapsed), placed)
     end
 
     const function taperAt(elapsed: number): number
@@ -464,7 +502,9 @@ function play.emit(ctx: any, attrs: any)
       return if rate > 0 then 1 / rate else math.huge
     end
 
-    const startShift = sample(mine.StartOffset, 0)
+    place()
+
+    const startShift = shiftAt(0)
     const start = placeOf(startShift)
     local taper = taperAt(0)
     const flowing = attrs.Motion == "Flow"
@@ -802,8 +842,8 @@ function play.emit(ctx: any, attrs: any)
         timeline.release(plan, elapsed)
       end
 
-      const shift = if lost then b.fitShift else sample(mine.StartOffset, elapsed)
-      const now = if lost then b.atFit else placeOf(shift)
+      local shift = if lost then b.fitShift else shiftAt(elapsed)
+      local now = if lost then b.atFit else placeOf(shift)
 
       b.shift = shift
       const state = timeline.at(plan, if lost then plan.total + 1 else elapsed, appearAt, disappearAt)
@@ -830,6 +870,15 @@ function play.emit(ctx: any, attrs: any)
         end
 
         strikeIndex = state.strike
+
+        -- each strike starts somewhere new in the shape, its impacts left over fired from where the last one stood
+        if shape and not lost then
+          place()
+          shift = shiftAt(elapsed)
+          now = placeOf(shift)
+          b.shift = shift
+        end
+
         b.width = width
         strike.make(settle(elapsed), b, ref, now, finishAt, false, if flowing then flowTo(elapsed) else 0)
         walls.due(aimClock, elapsed, true)
@@ -1085,7 +1134,7 @@ function play.emit(ctx: any, attrs: any)
   end
 
   for i, seed in timings do
-    lifetime.spawn(bolts, failures.body, ref, bolt, seed, mines[i])
+    lifetime.spawn(bolts, failures.body, ref, bolt, seed, mines[i], placings[i])
   end
 
   lifetime.awaitJoin(bolts)

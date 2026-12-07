@@ -25,6 +25,20 @@ const function notGround(_: any, attrs: any): boolean
   return attrs.Target ~= "Ground"
 end
 
+const function unshaped(_: any, attrs: any): boolean
+  return attrs.Shape == "None"
+end
+
+-- a box takes the whole of itself
+const function whole(_: any, attrs: any): boolean
+  return attrs.Shape == "None" or attrs.Shape == "Box"
+end
+
+-- only a bolt shooting out of its start faces anywhere
+const function unaimed(_: any, attrs: any): boolean
+  return attrs.Shape == "None" or attrs.Target ~= "Direction"
+end
+
 -- Rate paces an EmitDuration window as well as the loop
 const function loopless(_: any, attrs: any): boolean
   const duration = attrs.EmitDuration
@@ -89,6 +103,7 @@ rows.layout = {
       { action = "edit_path", label = "Edit Curve" },
     },
   },
+  { title = "Shape", entries = { "Shape", "EmissionDirection", "ShapeStyle", "ShapePartial", "ShapeFace" } },
   { title = "Offset", entries = { "StartOffset", "EndOffset" } },
   { title = "Motion", entries = { "Motion", "Jitter", "FlowSpeed" } },
   { title = "Forks", entries = { "Forks", "ForkLength", "Latch" } },
@@ -158,6 +173,27 @@ rows.attributes = {
     :mod()
     :label("Reach")
     :hint("How far below the attachment a surface is looked for. Nothing found, the bolt ends in the air."),
+  Shape = knob("None"):options({ "None", "Box", "Cylinder", "Disc", "Sphere" }):label("Shape"):hint(
+    "Where each bolt starts. None starts every bolt at the lightning. A shape the size of the part the lightning is in, centered on the lightning, starts each bolt somewhere in it, anew on every strike. On End and Ground the ends stay where the Target puts them; on Direction each bolt shoots out of its start the way Face says."
+  ),
+  EmissionDirection = knob("Top")
+    :options({ "Back", "Bottom", "Front", "Left", "Right", "Top" })
+    :hidden(unshaped)
+    :label("Direction")
+    :hint(
+      "Which side of the shape is its front: the face a box or a disc starts bolts on with Surface, the cap a partial sphere keeps, the end a partial cylinder narrows to."
+    ),
+  ShapeStyle = knob("Volume")
+    :options({ "Volume", "Surface" })
+    :hidden(unshaped)
+    :label("Style")
+    :hint("Whether bolts start anywhere inside the shape or only on its surface."),
+  ShapePartial = knob(1):min(0):max(1):slider():hidden(whole):label("Partial"):hint(
+    "How much of the shape bolts start in: a sphere's cap around Direction, a disc's ring, a cylinder's narrowing end. 1 is the whole shape."
+  ),
+  ShapeFace = knob("Outward"):options({ "Outward", "Inward", "InAndOut" }):hidden(unaimed):label("Face"):hint(
+    "Which way each bolt shoots from its start: out of the shape, into it, or either at random. Spread tilts it from there."
+  ),
   StartOffset = knob(Vector3.zero):unit("studs"):mod():label("Start"):hint(
     "Moves where the bolt starts, in studs along the attachment's axes, while its end stays put. A random modifier starts each bolt somewhere else."
   ),

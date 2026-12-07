@@ -21,6 +21,11 @@ const EXPECTED = {
   Length = { label = "Length", default = 20, unit = "studs", mod = true },
   Spread = { label = "Spread", default = Vector2.zero, mod = true },
   Reach = { label = "Reach", default = 30, unit = "studs", mod = true },
+  Shape = { label = "Shape", default = "None" },
+  EmissionDirection = { label = "Direction", default = "Top" },
+  ShapeStyle = { label = "Style", default = "Volume" },
+  ShapePartial = { label = "Partial", default = 1 },
+  ShapeFace = { label = "Face", default = "Outward" },
   StartOffset = { label = "Start", unit = "studs", mod = true },
   EndOffset = { label = "End", unit = "studs", mod = true },
   Jagged = { label = "Jagged", default = 0.1, mod = true },
@@ -208,6 +213,20 @@ harness.suite(function()
       end
     end)
 
+    test("the shape's rows hide while Shape is None, Partial on a box and Face off Direction", function()
+      const attributes = params()
+
+      for _, name in { "EmissionDirection", "ShapeStyle", "ShapePartial", "ShapeFace" } do
+        expect(hides(attributes[name], { Shape = "None", Target = "Direction" })).toBe(true)
+        expect(hides(attributes[name], { Shape = "Sphere", Target = "Direction" })).toBe(false)
+      end
+
+      expect(hides(attributes.ShapePartial, { Shape = "Box", Target = "Direction" })).toBe(true)
+      expect(hides(attributes.ShapeFace, { Shape = "Sphere", Target = "End" })).toBe(true)
+      expect(hides(attributes.ShapeFace, { Shape = "Sphere", Target = "Ground" })).toBe(true)
+      expect(hides(attributes.Shape, { Shape = "None" })).toBe(false)
+    end)
+
     test("fork rows hide at zero forks", function()
       const attributes = params()
 
@@ -247,6 +266,7 @@ harness.suite(function()
       expect(found).toEqual({
         "Emit: EmitDelay,EmitDuration,Count,Enabled,Continuous,Rate",
         "Path: Target,EndPoint,Length,Spread,Reach,Jagged,Detail,[edit_path]",
+        "Shape: Shape,EmissionDirection,ShapeStyle,ShapePartial,ShapeFace",
         "Offset: StartOffset,EndOffset",
         "Motion: Motion,Jitter,FlowSpeed",
         "Forks: Forks,ForkLength,Latch",
