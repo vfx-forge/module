@@ -41,9 +41,15 @@ function camera_drive.new(track: camera_track.Track, cameraOf: () -> any, anchor
     end
 
     Held[held] = nil
-    held.CFrame = hold.cframe
     held.FieldOfView = hold.fov
     held.CameraType = hold.cameraType
+
+    -- a camera the game's scripts place takes their view from the next frame
+    -- on; the view from before the shot is stale by then, a character that
+    -- moved meanwhile left behind
+    if hold.cameraType == Enum.CameraType.Scriptable then
+      held.CFrame = hold.cframe
+    end
   end
 
   const function step(frame: number)

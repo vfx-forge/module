@@ -59,6 +59,12 @@ const function untouched(cam: any): boolean
   return cam.CameraType == Enum.CameraType.Custom and cam.CFrame == HOME and cam.FieldOfView == 70
 end
 
+-- a camera the game's scripts place gets its type and fov back, and its view
+-- from them on the next frame, so the shot's last view stands until then
+const function givenBack(cam: any): boolean
+  return cam.CameraType == Enum.CameraType.Custom and cam.FieldOfView == 70
+end
+
 const function row(parent: Instance?, class: string, name: string, attrs: { [string]: any }): Instance
   const inst = harness.make(class, parent)
 
@@ -216,7 +222,25 @@ harness.suite(function()
       expect(untouched(cam)).toBe(false)
 
       drive.step(160.5)
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
+      expect(near(cam.CFrame, CFrame.new(0, 0, 100) * (camera_track.at(build(), 130)))).toBe(true)
+    end)
+
+    test("a camera the game held scriptable gets its view from before the shot back", function()
+      const cam = camera()
+
+      cam.CameraType = Enum.CameraType.Scriptable
+
+      const drive = camera_drive.new(build(), held(cam), function()
+        return CFrame.new(0, 0, 100)
+      end)
+
+      drive.step(130)
+      drive.stop()
+
+      expect(cam.CameraType).toBe(Enum.CameraType.Scriptable)
+      expect(cam.CFrame).toBe(HOME)
+      expect(cam.FieldOfView).toBe(70)
     end)
 
     test("a lap back into the span takes the camera and the anchor again", function()
@@ -236,7 +260,7 @@ harness.suite(function()
       expect(near(cam.CFrame, anchor * (camera_track.at(track, 110)))).toBe(true)
 
       drive.stop()
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
     end)
 
     test("stop inside the span puts the camera back", function()
@@ -247,7 +271,7 @@ harness.suite(function()
 
       drive.step(130)
       drive.stop()
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
 
       -- a second stop finds the camera the game moved since and leaves it
       cam.CFrame = CFrame.new(1, 1, 1)
@@ -276,7 +300,7 @@ harness.suite(function()
       expect(near(cam.CFrame, CFrame.new(50, 0, 0) * (camera_track.at(track, 140)))).toBe(true)
 
       second.stop()
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
     end)
 
     test("a missing camera leaves the drive waiting", function()
@@ -298,7 +322,7 @@ harness.suite(function()
       expect(near(cam.CFrame, CFrame.new(0, 0, 100) * (camera_track.at(track, 111)))).toBe(true)
 
       drive.stop()
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
     end)
 
     test("stop outside the span changes nothing", function()
@@ -334,7 +358,7 @@ harness.suite(function()
       expect(near(cam.CFrame, CFrame.new(0, 0, 100) * (camera_track.at(track, 102)))).toBe(true)
 
       drive.stop()
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
     end)
   end)
 
@@ -355,7 +379,7 @@ harness.suite(function()
       expect(near(cam.CFrame, want)).toBe(true)
 
       handle:Stop()
-      expect(untouched(cam)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
       forget(cam)
     end)
 
@@ -368,7 +392,82 @@ harness.suite(function()
 
       frames(30)
       expect(handle:IsPlaying()).toBe(false)
+      expect(givenBack(cam)).toBe(true)
+      forget(cam)
+    end)
+
+    -- measured in Play: the camera scripts at Camera priority place the
+    -- camera once more on the frame it turns Scriptable, as their CameraType
+    -- handler is deferred, so a camera written ahead of them shows their view
+    test("is placed after the game's camera scripts on the frame it is taken", function()
+      const cam = playCamera()
+      const FOLLOW = CFrame.new(0, 30, 30)
+      const binds = {}
+      const running = {
+        IsRunning = function()
+          return true
+        end,
+        BindToRenderStep = function(_, _name: string, priority: number, fn: (deltaTime: number) -> ())
+          table.insert(binds, { priority = priority, fn = fn })
+        end,
+        UnbindFromRenderStep = function() end,
+      }
+
+      scheduler.stop()
+      scheduler.start(running)
+
+      const handle = filmed():Play({ origin = ORIGIN, rigs = { notk = { model = harness.make("Model") } } })
+      const want = ORIGIN * REST * keys.at(DASH, 20) * POSE
+      local seen = cam.CameraType
+      local taken: CFrame? = nil
+
+      table.insert(binds, {
+        priority = Enum.RenderPriority.Camera.Value,
+        fn = function()
+          if seen ~= Enum.CameraType.Scriptable then
+            cam.CFrame = FOLLOW
+          end
+        end,
+      })
+
+      table.sort(binds, function(a, b)
+        return a.priority < b.priority
+      end)
+
+      for _ = 1, 40 do
+        for _, bind in binds do
+          bind.fn(1 / 60)
+        end
+
+        if taken == nil and cam.CameraType == Enum.CameraType.Scriptable then
+          taken = cam.CFrame
+        end
+
+        -- the scripts' handler runs after the frame, under Deferred
+        seen = cam.CameraType
+      end
+
+      handle:Stop()
+      scheduler.stop()
+      scheduler.start()
+
+      expect(taken ~= nil and near(taken, want)).toBe(true)
+      expect(givenBack(cam)).toBe(true)
+      forget(cam)
+    end)
+
+    test("never takes the camera with camera off", function()
+      const cam = playCamera()
+      const handle = filmed():Play({
+        origin = ORIGIN,
+        camera = false,
+        rigs = { notk = { model = harness.make("Model") } },
+      })
+
+      frames(40)
       expect(untouched(cam)).toBe(true)
+
+      handle:Stop()
       forget(cam)
     end)
 

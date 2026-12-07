@@ -407,6 +407,10 @@ export interface PlayOptions {
    */
   origin?: CFrame | Model | BasePart | Attachment;
   /**
+   * Whether the sequence's camera, if it has one, takes this client's camera inside its span; true when left out. It is handed back when the play leaves the span, ends or is stopped.
+   */
+  camera?: boolean;
+  /**
    * Per rig group, by its name in the sequencer. A rig left out still places its world effects and keyed parts from its spot; its followed effects are skipped.
    */
   rigs?: Record<string, RigOptions>;

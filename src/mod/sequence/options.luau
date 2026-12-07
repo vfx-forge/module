@@ -8,13 +8,14 @@ export type Rig = { model: Model?, track: AnimationTrack?, movement: movement.Mo
 -- when the game maps none to a rig, and "auto" when it picks no movement
 export type Checked = {
   origin: (CFrame | Instance)?,
+  camera: boolean,
   rigs: { [string]: Rig },
   parts: { [string]: movement.Movement },
 }
 
 const options = {}
 
-const TOP = { origin = true, rigs = true, parts = true }
+const TOP = { origin = true, camera = true, rigs = true, parts = true }
 const RIG = { model = true, track = true, movement = true, animate = true }
 const PART = { movement = true }
 
@@ -100,6 +101,10 @@ function options.check(data: format.Data, given: unknown): Checked
     logger.error(`origin takes a CFrame or an Instance, not a {describe(origin)}`)
   end
 
+  if top.camera ~= nil and type(top.camera) ~= "boolean" then
+    logger.error(`camera takes a boolean, not a {describe(top.camera)}`)
+  end
+
   const rigs = {}
   const parts = {}
 
@@ -139,7 +144,7 @@ function options.check(data: format.Data, given: unknown): Checked
     parts[name] = partOf(name, entry)
   end
 
-  return { origin = origin, rigs = rigs, parts = parts }
+  return { origin = origin, camera = top.camera ~= false, rigs = rigs, parts = parts }
 end
 
 return options

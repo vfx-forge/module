@@ -656,7 +656,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   -- the camera is placed from the main rig's root where the bake measured
   -- it, at the path's first frame: where its keys have it then, or where it
   -- stands on "none"
-  const path = read.camera
+  const path = if checked.camera then read.camera else nil
   const mainRig = if main then rigs[main] else world
   const drive = if path
     then camera_drive.new(path, function()
@@ -704,6 +704,10 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   local holder: Folder? = nil
   local compute: scheduler.Handle
   local emitting: scheduler.Handle
+  local framing: scheduler.Handle? = nil
+
+  -- whether the compute step has placed the play at a frame yet
+  local stepped = false
 
   -- one entry per keyed part row, so its movement can be set before it is out
   for _, item in plan.parts do
@@ -1104,6 +1108,10 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     compute:Disconnect()
     emitting:Disconnect()
 
+    if framing then
+      framing:Disconnect()
+    end
+
     if drive then
       drive.stop()
     end
@@ -1250,11 +1258,7 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end
 
     movement.apply(byName, parts, state.frame)
-
-    -- in compute, ahead of the shake phase, so a camera shake lands on top
-    if drive then
-      drive.step(state.frame)
-    end
+    stepped = true
 
     if state.ended then
       ending = true
@@ -1270,6 +1274,24 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       finish()
     end
   end, 0, nil, false, clock.REAL)
+
+  -- the camera goes in the late half, after the game's camera scripts, which
+  -- on the frame it is taken still place it once: their CameraType handler
+  -- has not run yet. ahead of the shake's own step, so a shake lands on top
+  if drive then
+    framing = scheduler.add("shake", function()
+      if not stepped then
+        return
+      end
+
+      const ok, err = pcall(drive.step, state.frame)
+
+      if not ok then
+        logger.warn(`{data.name} stopped playing: {err}`)
+        finish()
+      end
+    end, -1, nil, false, clock.REAL)
+  end
 
   -- in the emit phase, as a loop's ticks are, so a copy's pieces start with
   -- the frame's other emits

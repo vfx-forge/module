@@ -58,6 +58,12 @@ harness.suite(function()
       raises(data, { rigs = { notk = { model = model, animate = "no" } } }, "rigs.notk.animate takes a boolean")
     end)
 
+    test("camera takes a boolean and is true when left out", function()
+      expect(options.check(data, {}).camera).toBe(true)
+      expect(options.check(data, { camera = false }).camera).toBe(false)
+      raises(data, { camera = "off" }, "camera takes a boolean")
+    end)
+
     test("an origin that is neither a CFrame nor an Instance raises", function()
       raises(data, { origin = Vector3.zero }, "origin takes a CFrame or an Instance")
       raises(data, 5, "Play takes a table of options")
