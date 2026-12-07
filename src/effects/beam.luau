@@ -94,6 +94,7 @@ beam.layout = {
       { property = "Attachment0" },
       { property = "Attachment1" },
       { action = "curve_shape", label = "Curve" },
+      { action = "mirror_beam", label = "Mirror" },
       "CurveSize0",
       "CurveSize1",
       { property = "FaceCamera" },
