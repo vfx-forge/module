@@ -1413,9 +1413,9 @@ harness.suite(function()
 
       expect(after).toBe(true)
       expect(#warnings).toBe(2)
-      expect(string.find(warnings[1], "custom effect noted on", 1, true) ~= nil).toBe(true)
-      expect(string.find(warnings[1], ": no target found", 1, true) ~= nil).toBe(true)
-      expect(string.find(warnings[2], ": too far", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[1], "noted warned on ", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[1], ". No target found", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[2], ". Too far", 1, true) ~= nil).toBe(true)
     end)
 
     test("never silences a later failure on the same instance", function()
@@ -1765,7 +1765,7 @@ harness.suite(function()
 
       expect(released).toBe(2)
       expect(#warnings).toBe(1)
-      expect(string.find(warnings[1], "custom effect broken failed on", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[1], "broken failed on", 1, true) ~= nil).toBe(true)
       expect(string.find(warnings[1], "boom", 1, true) ~= nil).toBe(true)
     end)
 

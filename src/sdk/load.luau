@@ -1029,9 +1029,7 @@ function load.assemble(
     return nil, found, unload
   end
 
-  if alias ~= nil then
-    facade.alias(module, alias, path)
-  end
+  facade.alias(module, alias or "", path)
 
   return module, found, unload
 end
