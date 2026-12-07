@@ -1462,6 +1462,41 @@ function reader.redraw(attrs: any, name: string, random: Random): any
   return drawIn(range, mods.random or random)
 end
 
+-- each rows table's names in alphabetical order, the order a read walks them
+-- in, so a seeded read draws each row's range and randomizers the same way
+-- whatever rows its module gains, where a walk in hash order reshuffled them
+-- on any row added. kept once the table is frozen, as registering freezes
+-- it, so an emit pays no sort; one still open may gain a row, and is sorted
+-- every read
+const ORDERS: { [any]: { string } } = setmetatable({}, { __mode = "k" }) :: any
+const NO_NAMES: { string } = table.freeze({})
+
+const function namesOf(rows: { [string]: any }): { string }
+  const known = ORDERS[rows]
+
+  if known ~= nil then
+    return known
+  end
+
+  if next(rows) == nil then
+    return NO_NAMES
+  end
+
+  const names = {}
+
+  for name in rows do
+    table.insert(names, name)
+  end
+
+  table.sort(names)
+
+  if table.isfrozen(rows) then
+    ORDERS[rows] = table.freeze(names)
+  end
+
+  return names
+end
+
 -- the third return is every attribute the walk read the instance under, for
 -- a caller that goes on to walk the same keys and would otherwise read them again
 function reader.resolve(module: Module, ctx: Ctx): (any, any, { [string]: any })
@@ -1506,13 +1541,13 @@ function reader.resolve(module: Module, ctx: Ctx): (any, any, { [string]: any })
   -- resolved straight rather than through the __index just installed, which
   -- would only find the row missing and call the same function. a row a rule
   -- already pulled is left as it resolved
-  for name in module.attributes do
+  for _, name in namesOf(module.attributes) do
     if rawget(attrs, name) == nil then
       resolveRow(state, attrs, module.attributes, state.attrPending, "attribute", name)
     end
   end
 
-  for name in module.properties do
+  for _, name in namesOf(module.properties) do
     if rawget(props, name) == nil then
       resolveRow(state, props, module.properties, state.propPending, "property", name)
     end
