@@ -14,6 +14,18 @@ local entries: { [any]: Entry } = {}
 -- free again
 local aside: { [any]: Entry } = {}
 
+-- how many adds and removes each key has begun, so an add whose params
+-- yielded can tell whether a later call on its key overtook it
+local generations: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+local function bump(key: any): number
+  const generation = (generations[key] or 0) + 1
+
+  generations[key] = generation
+
+  return generation
+end
+
 -- the loops play what is registered now; none runs before the runtime loads,
 -- and it reads the registry as it starts
 local function resync()
@@ -169,12 +181,13 @@ end
 -- a key marked custom.COPY whose id another module holds answers true with
 -- nothing registered and waits aside, taking the id once it is free; any other
 -- module claiming an id a copy holds takes it from the copy, which waits aside
--- in turn
-function custom.add(key: any, author: any, path: string, alias: string?): (boolean, { string })
+-- in turn. a call that a later add or remove of the same key overtook while
+-- the author's params yielded answers false with no reason and true third,
+-- registering nothing: the later call has the last word
+function custom.add(key: any, author: any, path: string, alias: string?): (boolean, { string }, boolean?)
   const id = claimOf(author)
   const copy = copied(key)
-  const previous = entries[key]
-  const waiting = aside[key]
+  const generation = bump(key)
 
   local standing: standing? = nil
 
@@ -186,18 +199,21 @@ function custom.add(key: any, author: any, path: string, alias: string?): (boole
     return (standing :: standing).except
   end, alias)
 
+  if generations[key] ~= generation then
+    discard(author, path, fn)
+
+    return false, {}, true
+  end
+
   if module == nil then
     discard(author, path, fn)
     return false, found
   end
 
-  -- the key was loaded again or taken out while this version's params ran,
-  -- and the later call has the last word
-  if entries[key] ~= previous or aside[key] ~= waiting then
-    discard(author, path, fn)
-
-    return false, { `{path} changed while it loaded` }
-  end
+  -- read now, since another key's promote or displace may have moved this
+  -- key's version while the params ran
+  const previous = entries[key]
+  const waiting = aside[key]
 
   const now = standing :: standing
   const other = now.other
@@ -255,6 +271,8 @@ end
 -- what `key` registered is taken out and its unload called. emits already
 -- playing it finish on the version they started with
 function custom.remove(key: any)
+  bump(key)
+
   const entry = entries[key]
   const waiting = aside[key]
 

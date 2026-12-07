@@ -8,6 +8,7 @@ local scheduler = require("@mod/scheduler")
 local test, expect = harness.test, harness.expect
 
 local load = require("@root/sdk/load")
+local watch = require("@root/sdk/watch")
 local custom = require("@root/sdk/custom")
 local facade = require("@root/sdk/v1/facade")
 
@@ -1544,11 +1545,11 @@ harness.suite(function()
       assert(coroutine.resume(co, key, effect(extra), path))
 
       return function()
-        local ok, added, found = coroutine.resume(co)
+        local ok, added, found, overtaken = coroutine.resume(co)
 
         assert(ok, tostring(added))
 
-        return added, found
+        return added, found, overtaken
       end
     end
 
@@ -1611,26 +1612,152 @@ harness.suite(function()
       expect(log).toEqual({ "Copy" })
     end)
 
-    test("a version whose params yield while its key loads again gives way to the later one", function()
+    test("of two loads of one key whose params yield, the later started wins, in either finishing order", function()
       fresh()
 
       local log = {}
       local key = keyOf("Fade", false)
-      local resume = parked(key, {
-        display = { name = "Earlier" },
+
+      local function version(name: string)
+        return {
+          display = { name = name },
+          unload = function()
+            table.insert(log, name)
+          end,
+        }
+      end
+
+      local first = parked(key, version("First"), "ReplicatedStorage.Fade")
+      local second = parked(key, version("Second"), "ReplicatedStorage.Fade")
+
+      expect({ first() }).toEqual({ false, {}, true })
+      expect((second())).toBe(true)
+      expect(registry.get("my_effect").display.name).toBe("Second")
+
+      first = parked(key, version("Third"), "ReplicatedStorage.Fade")
+      second = parked(key, version("Fourth"), "ReplicatedStorage.Fade")
+
+      expect((second())).toBe(true)
+      expect({ first() }).toEqual({ false, {}, true })
+      expect(registry.get("my_effect").display.name).toBe("Fourth")
+      expect(log).toEqual({ "First", "Second", "Third" })
+    end)
+
+    test("a key removed while its first load's params yield registers nothing", function()
+      fresh()
+
+      local key = keyOf("Fade", false)
+      local resume = parked(key, {}, "ReplicatedStorage.Fade")
+
+      custom.remove(key)
+
+      expect({ resume() }).toEqual({ false, {}, true })
+      expect(registry.get("my_effect")).toBe(nil)
+      expect(custom.get(key)).toBe(nil)
+    end)
+
+    test("a copy reloading while the original goes ends with its newest version holding the id", function()
+      fresh()
+
+      local log = {}
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      custom.add(original, counted("Original", log), "ReplicatedStorage.Fade")
+      custom.add(copy, counted("Old copy", log), "Export.Code.Fade")
+
+      local resume = parked(copy, {
+        display = { name = "New copy" },
         unload = function()
-          table.insert(log, "Earlier")
+          table.insert(log, "New copy")
         end,
-      }, "ReplicatedStorage.Fade")
+      }, "Export.Code.Fade")
 
-      custom.add(key, effect({ display = { name = "Later" } }), "ReplicatedStorage.Fade")
+      -- the old copy takes the id the moment the original goes
+      custom.remove(original)
 
-      local ok, found = resume()
+      expect((resume())).toBe(true)
+      expect(registry.get("my_effect").display.name).toBe("New copy")
+      expect(custom.get(copy)).toBe(registry.get("my_effect"))
+      expect(log).toEqual({ "Original", "Old copy" })
+    end)
 
-      expect(ok).toBe(false)
-      expect(found).toEqual({ "ReplicatedStorage.Fade changed while it loaded" })
-      expect(registry.get("my_effect").display.name).toBe("Later")
-      expect(log).toEqual({ "Earlier" })
+    test("a copy reloading while an original displaces it waits aside as its newest version", function()
+      fresh()
+
+      local log = {}
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      custom.add(copy, counted("Old copy", log), "Export.Code.Fade")
+
+      local resume = parked(copy, {
+        display = { name = "New copy" },
+        unload = function()
+          table.insert(log, "New copy")
+        end,
+      }, "Export.Code.Fade")
+
+      custom.add(original, counted("Original", log), "ReplicatedStorage.Fade")
+
+      expect((resume())).toBe(true)
+      expect(registry.get("my_effect").display.name).toBe("Original")
+      expect(log).toEqual({ "Old copy" })
+
+      custom.remove(original)
+
+      expect(registry.get("my_effect").display.name).toBe("New copy")
+    end)
+
+    test("a module tagged again while its first load's params yield loads once, with no warning", function()
+      fresh()
+
+      local module = keyOf("Fade", false)
+      local added: (Instance) -> () = function() end
+      local removed: (Instance) -> () = function() end
+
+      local host = {
+        tagged = function()
+          return {}
+        end,
+        added = function(fn: (Instance) -> ())
+          added = fn
+
+          return { Disconnect = function() end } :: any
+        end,
+        removed = function(fn: (Instance) -> ())
+          removed = fn
+
+          return { Disconnect = function() end } :: any
+        end,
+        require = function(_: ModuleScript)
+          return effect({
+            params = function()
+              coroutine.yield()
+
+              return {}
+            end,
+          })
+        end,
+      }
+
+      local warnings = harness.captureWarnings(function()
+        watch.start(host)
+
+        local first = coroutine.create(added)
+        local second = coroutine.create(added)
+
+        assert(coroutine.resume(first, module))
+        removed(module)
+        assert(coroutine.resume(second, module))
+        assert(coroutine.resume(first))
+        assert(coroutine.resume(second))
+      end)
+
+      expect(warnings).toEqual({})
+      expect(custom.get(module)).toBe(registry.get("my_effect"))
+
+      watch.stop()
     end)
 
     test("a waiting copy whose classifier now shares a tag keeps waiting, said once", function()
