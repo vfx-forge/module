@@ -21,6 +21,7 @@ local scheduler = require("@mod/scheduler")
 local runtime = require("@srv/runtime")
 local containers = require("@srv/containers")
 
+local notices = require("../notices")
 local workers = require("../workers")
 
 local color = require("@mod/color/color")
@@ -380,7 +381,16 @@ local function annotated(text: string): string
   return `{first}{stop}{sentence}{rest}`
 end
 
--- the failure warned about once per module and instance, and the effect ended
+-- the name the effect's card shows, which a host's notice leads with
+local function nameOf(module: any): string?
+  const display = if type(module) == "table" then module.display else nil
+
+  return if type(display) == "table" and type(display.name) == "string" then display.name else nil
+end
+
+-- the failure warned about once per module and instance, and the effect ended.
+-- with a host listening it is also kept as a notice, as plain data the host
+-- reads on its own thread
 local function report(ctx: any, err: any)
   local scope = ctx.scope
 
@@ -402,6 +412,12 @@ local function report(ctx: any, err: any)
     local id = if module ~= nil then module.id else "?"
     local text = tostring(err)
     local alias = ALIASES[module]
+    const shown = notices.listening()
+
+    -- a host showing the failure itself takes the message without its trace
+    if shown then
+      text = string.match(text, "^[^\n]*") :: string
+    end
 
     if alias ~= nil then
       text = renamed(text, alias.from, alias.to)
@@ -411,7 +427,14 @@ local function report(ctx: any, err: any)
       text = annotated(text)
     end
 
-    logger.warn(`custom effect {id} failed on {ctx.ref:GetFullName()}: {text}`)
+    const path = ctx.ref:GetFullName()
+    const line = `custom effect {id} failed on {path}: {text}`
+
+    if shown and notices.push(id, nameOf(module), path, ctx.ref, text, "error") then
+      logger.brief(line)
+    else
+      logger.warn(line)
+    end
   end
 
   lifetime.kill(scope)
@@ -915,8 +938,14 @@ function v1.warn(view: any, text: string)
   texts[text] = true
 
   local id = if module ~= nil then module.id else "?"
+  const path = ctx.ref:GetFullName()
+  const line = `custom effect {id} on {path}: {text}`
 
-  logger.warn(`custom effect {id} on {ctx.ref:GetFullName()}: {text}`)
+  if notices.push(id, nameOf(module), path, ctx.ref, text, "warning") then
+    logger.brief(line)
+  else
+    logger.warn(line)
+  end
 end
 
 function v1.lock(view: any)

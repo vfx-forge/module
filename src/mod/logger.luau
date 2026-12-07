@@ -13,6 +13,11 @@ function logger.warn(...)
   warn(msg(debug.traceback("stack trace:")))
 end
 
+-- one line, with no stack trace, for a warning a host shows itself
+function logger.brief(...)
+  warn(msg(...))
+end
+
 function logger.info(...)
   print(msg(...))
 end

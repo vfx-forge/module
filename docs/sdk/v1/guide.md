@@ -180,6 +180,8 @@ A module that fails to load, throws in `params` or breaks a rule is refused with
 
 To say an effect cannot play, call `error(text)`: it is reported once per instance and the effect ends. To say something went wrong that the effect recovers from, call `sdk.warn(ctx, text)`: it is logged once per instance and text, and the effect plays on. Give `sdk.warn` a fixed sentence with no changing number in it, since every distinct text is logged and kept.
 
+In a running game both are logged to the Output with a stack trace. In Studio's editor with VFX Forge open, each shows once as a notice naming the effect and the instance it played on, with a Select button for that instance, and the Output gets one short line with no stack trace; a failure's notice and line keep only the first line of its message. Write `sdk.warn` text as a sentence a user can act on, since it is shown as it is.
+
 ## Where it runs
 
 `sdk.context()` answers `"edit"` in Studio's editor, and `"client"` or `"server"` in a running game.
