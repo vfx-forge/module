@@ -126,13 +126,17 @@ local CURVE = getmetatable(curve.new(1, "linear"))
 -- the start of every chunk name the runtime's own modules run under
 const ROOT = string.match(debug.info(1, "s"), "^(.*)[%./\\]sdk[%./\\]v1[%./\\]facade$")
 
+-- what the logger puts ahead of every refusal it raises
+const LOGGED = "[Forge Emit API]: "
+
 local function ours(source: string): boolean
-  return source == "[C]" or ROOT ~= nil and string.sub(source, 1, #ROOT) == ROOT
+  return source == "[C]" or ROOT ~= nil and notices.under(source, ROOT)
 end
 
--- the author's error, and STOP as it came. one raised inside the runtime, as
--- an sdk call refusing what it was handed, is said at the line of the author's
--- that called into it, the first frame on the stack outside the runtime
+-- the author's error, and STOP as it came. an sdk call refusing what it was
+-- handed is said at the line of the author's that called into it, the first
+-- frame on the stack outside the runtime; any other error raised inside the
+-- runtime keeps its own place, which a bug of ours is found by
 local function trace(err: any)
   if err == STOP then
     return err
@@ -141,7 +145,7 @@ local function trace(err: any)
   const text = tostring(err)
   const chunk, rest = string.match(text, "^(.-):%d+: (.*)$")
 
-  if chunk == nil or not ours(chunk) then
+  if chunk == nil or not ours(chunk) or string.sub(rest, 1, #LOGGED) ~= LOGGED then
     return text
   end
 
@@ -368,23 +372,30 @@ local function joinOf(scope: lifetime.effect): lifetime.join
   return join
 end
 
--- every plain occurrence of `from` in `text` spelled `to`, but for one that
--- runs on into a longer name, as `Fade_3` does into `Fade_31`
+-- every occurrence of the clone `from` in `text` spelled `to`, but for a name
+-- that runs on past it, as `Fade_3_1` does. a clone is its module's name and
+-- a count, and the engine names a chunk after the first clone it ran that
+-- source as, so any count is taken: `Fade_1` is spelled `to` while `Fade_3`
+-- runs
 local function renamed(text: string, from: string, to: string)
+  const base = string.match(from, "^(.*_)%d+$")
+  const pattern = if base ~= nil then `{(string.gsub(base, "%p", "%%%0"))}%d+` else (string.gsub(from, "%p", "%%%0"))
+
   local out = {}
   local at = 1
 
   while true do
-    local first, last = string.find(text, from, at, true)
+    local first, last = string.find(text, pattern, at)
 
     if first == nil then
       break
     end
 
-    local whole = string.find(text, "^[%w_]", last + 1) == nil
+    const before = if first > 1 then string.sub(text, first - 1, first - 1) else ""
+    const whole = string.find(text, "^[%w_]", last + 1) == nil and string.match(before, "[%w_%.]") == nil
 
     table.insert(out, string.sub(text, at, first - 1))
-    table.insert(out, if whole then to else from)
+    table.insert(out, if whole then to else string.sub(text, first, last))
     at = last + 1
   end
 
@@ -438,7 +449,7 @@ local function report(ctx: any, err: any)
       text = renamed(text, alias.from, alias.to)
     end
 
-    const headline, body = notices.failed(nameOf(module), text, if alias ~= nil then alias.to else nil)
+    const headline, body = notices.failed(nameOf(module), text, if alias ~= nil then alias.to else nil, ROOT)
 
     told(ctx, headline, body, "error")
   end
@@ -946,11 +957,12 @@ function v1.warn(view: any, text: string)
   const source = ALIASES[module]
   const name = nameOf(module)
 
-  -- the names a lead of the author's own may give the effect by again
+  -- the names a lead of the author's own may give the effect by again; never
+  -- the instance's, as an Attachment named Attachment would fold
+  -- "Attachment: no parent part"
   const names = {
     name,
     if module ~= nil then module.id else nil,
-    ctx.ref.Name,
     if source ~= nil then string.match(source.to, "([^%.]+)$") else nil,
   }
 
