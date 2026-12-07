@@ -10,6 +10,9 @@ const FADE_MAX = 10
 
 const place = {}
 
+-- the longest a held copy fades, which the plugin's preview holds to too
+place.FADE_MAX = FADE_MAX
+
 function place.rootOf(model: Instance?): BasePart?
   if model == nil or not model:IsA("Model") then
     return nil
@@ -179,7 +182,8 @@ function place.quiet(copy: Instance)
 end
 
 -- how long a held copy takes to fade once switched off, in seconds: the
--- longest lifetime of the emitters in it, itself included
+-- longest lifetime of the emitters in it, itself included, as their
+-- TimeScale runs it. one at a TimeScale of 0 never ages and is not waited for
 function place.fadeOf(copy: Instance): number
   const list = copy:GetDescendants()
 
@@ -188,8 +192,8 @@ function place.fadeOf(copy: Instance): number
   table.insert(list, copy)
 
   for _, inst in list do
-    if inst:IsA("ParticleEmitter") then
-      longest = math.max(longest, inst.Lifetime.Max)
+    if inst:IsA("ParticleEmitter") and inst.TimeScale > 0 then
+      longest = math.max(longest, inst.Lifetime.Max / inst.TimeScale)
     end
   end
 

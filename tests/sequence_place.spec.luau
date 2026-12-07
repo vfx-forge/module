@@ -100,5 +100,26 @@ harness.suite(function()
       expect(place.fadeOf(long)).toBe(10)
       expect(place.fadeOf(harness.make("Folder"))).toBe(0.5)
     end)
+
+    test("a held copy's fade follows the TimeScale its particles age at", function()
+      const slow = harness.make("ParticleEmitter") :: ParticleEmitter
+      const fast = harness.make("ParticleEmitter") :: ParticleEmitter
+      const still = harness.make("ParticleEmitter") :: ParticleEmitter
+
+      slow.Lifetime = NumberRange.new(1, 3)
+      slow.TimeScale = 0.5
+      fast.Lifetime = NumberRange.new(1, 4)
+      fast.TimeScale = 2
+      still.Lifetime = NumberRange.new(1, 4)
+      still.TimeScale = 0
+
+      expect(place.fadeOf(slow)).toBe(6)
+      expect(place.fadeOf(fast)).toBe(2)
+      expect(place.fadeOf(still)).toBe(0.5)
+
+      slow.TimeScale = 0.1
+
+      expect(place.fadeOf(slow)).toBe(place.FADE_MAX)
+    end)
   end)
 end)
