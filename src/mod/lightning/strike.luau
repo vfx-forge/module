@@ -9,6 +9,8 @@ export type Impact = { chain: number, onEnd: boolean, point: Vector3, normal: Ve
 export type Bolt = {
   next: () -> number,
   shape: path.Shape,
+  -- the curve the main bolt follows, none for a straight one
+  bend: path.Bend?,
   fitted: path.Fitted,
   joints: { geometry.Joint },
   targets: { [number]: Vector3 },
@@ -70,7 +72,7 @@ const function clear(b: Bolt, origin: Vector3, finish: Vector3, pass: boolean)
     table.clear(b.cuts)
 
     if walls.pull(fitted[1], cast, b.bends) then
-      path.forks(b.shape, origin, finish, fitted)
+      path.forks(b.shape, origin, finish, fitted, b.bend)
     end
 
     for i in b.shape.forks do
@@ -86,7 +88,7 @@ const function clear(b: Bolt, origin: Vector3, finish: Vector3, pass: boolean)
   end
 
   if walls.bend(fitted[1], b.bends) then
-    path.forks(b.shape, origin, finish, fitted)
+    path.forks(b.shape, origin, finish, fitted, b.bend)
   end
 
   for i, share in b.cuts do
@@ -110,7 +112,13 @@ function strike.fit(b: Bolt, now: CFrame, finish: Vector3, width: number, taper:
     fork.target = if target then now:PointToWorldSpace(target - b.shift) else nil
   end
 
-  path.fit(b.shape, origin, ending, b.fitted)
+  const bend = b.bend
+
+  if bend then
+    path.place(bend, origin, ending, now.XVector, now.YVector, now.ZVector)
+  end
+
+  path.fit(b.shape, origin, ending, b.fitted, bend)
 
   if walled ~= "skip" then
     clear(b, origin, ending, walled == "pass")

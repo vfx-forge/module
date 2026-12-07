@@ -17,6 +17,7 @@ const EXPECTED = {
   Rate = { label = "Rate", default = 5, unit = "perSecond" },
   Target = { label = "Target", default = "End" },
   EndPoint = { label = "End point" },
+  Path = { label = "Curve" },
   Length = { label = "Length", default = 20, unit = "studs", mod = true },
   Spread = { label = "Spread", default = Vector2.zero, mod = true },
   Reach = { label = "Reach", default = 30, unit = "studs", mod = true },
@@ -176,6 +177,11 @@ harness.suite(function()
         expect(type(group.title)).toBe("string")
 
         for _, entry in group.entries do
+          if type(entry) == "table" then
+            expect(type(entry.action)).toBe("string")
+            continue
+          end
+
           expect(type(entry)).toBe("string")
           expect(attributes[entry] ~= nil).toBe(true)
           expect(seen[entry]).toBe(nil)
@@ -184,8 +190,9 @@ harness.suite(function()
         end
       end
 
+      -- the curve is drawn in the editor, never typed into a row
       for name in attributes do
-        expect(seen[name]).toBe(true)
+        expect(seen[name] or name == "Path").toBe(true)
       end
     end)
 
@@ -228,12 +235,18 @@ harness.suite(function()
       const found = {}
 
       for i, entry in rows.layout do
-        found[i] = `{entry.title}: {table.concat(entry.entries, ",")}`
+        const names = {}
+
+        for j, row in entry.entries do
+          names[j] = if type(row) == "table" then `[{row.action}]` else row
+        end
+
+        found[i] = `{entry.title}: {table.concat(names, ",")}`
       end
 
       expect(found).toEqual({
         "Emit: EmitDelay,EmitDuration,Count,Enabled,Continuous,Rate",
-        "Path: Target,EndPoint,Length,Spread,Reach,Jagged,Detail",
+        "Path: Target,EndPoint,Length,Spread,Reach,Jagged,Detail,[edit_path]",
         "Offset: StartOffset,EndOffset",
         "Motion: Motion,Jitter,FlowSpeed",
         "Forks: Forks,ForkLength,Latch",

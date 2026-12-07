@@ -8,6 +8,7 @@ const reader = require("@mod/reader")
 const lifetime = require("@mod/lifetime")
 
 const enabled_effects = require("@srv/enabled_effects")
+const path_curve = require("@mod/common/path_curve")
 
 const rng = require("@mod/lightning/rng")
 const mesh = require("@mod/lightning/mesh")
@@ -69,6 +70,7 @@ const REBUILT = {
   "Motion",
   "Jitter",
   "Continuous",
+  "Path",
 }
 
 -- the rows each bolt reads for itself: a random modifier on one draws again for every bolt, so the bolts of one emit
@@ -99,8 +101,29 @@ const APART = {
 
 type along = { children: { Instance }, host: Attachment?, joint: number, due: boolean }
 
+-- a path read again after the reader's cache let its string go is a new table, so it is compared anchor by anchor
+const function sameCurve(old: any, new: any): boolean
+  if not path_curve.is(old) or not path_curve.is(new) or #old ~= #new then
+    return false
+  end
+
+  for i, anchor in old do
+    const other = new[i]
+
+    if anchor.position ~= other.position or anchor.left ~= other.left or anchor.right ~= other.right then
+      return false
+    end
+  end
+
+  return true
+end
+
 -- a row read again is a new Track even when nothing about it moved
 const function same(old: any, new: any): boolean
+  if path_curve.is(old) or path_curve.is(new) then
+    return old == new or sameCurve(old, new)
+  end
+
   if type(old) == "table" and type(new) == "table" then
     return old.value == new.value and old.animated == new.animated and old.duration == new.duration
   end
@@ -448,6 +471,7 @@ function play.emit(ctx: any, attrs: any)
     const b: strike.Bolt = {
       next = rng.generator(random:NextInteger(1, SEED_MAX)),
       shape = nil :: any,
+      bend = path.bend(attrs.Path),
       fitted = {},
       joints = {},
       targets = {},
