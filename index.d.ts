@@ -407,7 +407,7 @@ export interface PlayOptions {
    */
   origin?: CFrame | Model | BasePart | Attachment;
   /**
-   * Whether the sequence's camera, if it has one, takes this client's camera inside its span; true when left out. It is handed back when the play leaves the span, ends or is stopped.
+   * Whether the sequence's camera, if it has one, takes this client's camera inside its span; true when left out. It is handed back as it was when the play leaves the span, ends or is stopped.
    */
   camera?: boolean;
   /**
