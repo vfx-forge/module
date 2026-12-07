@@ -12,8 +12,6 @@ local STARTS_PER_FRAME = 4
 local READY_SECONDS = 5
 local RUN_SECONDS = 5
 
-local TEMPLATE = script.Parent.worker
-
 type Pool = { folder: Folder, actors: { Actor }, ready: boolean }
 
 local pool: Pool? = nil
@@ -25,6 +23,8 @@ end
 -- the pool's Actors under the runtime's container, each job run as `context`; a teardown that clears the container
 -- takes them with it, and the next run starts them again
 local function start(context: Enum.RunContext): Pool
+  -- read here and not as the module loads: a Luau execution task requires the runtime with no script at all
+  local template = script.Parent.worker
   local folder = Instance.new("Folder")
 
   folder.Name = "Workers"
@@ -33,7 +33,7 @@ local function start(context: Enum.RunContext): Pool
   local made: Pool = { folder = folder, actors = {}, ready = false }
 
   for i = 1, workers.MAX do
-    local actor = TEMPLATE:Clone()
+    local actor = template:Clone()
     local job = actor:FindFirstChild("job") :: Script
 
     actor.Name = `Worker{i}`
