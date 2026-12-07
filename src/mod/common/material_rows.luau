@@ -47,7 +47,7 @@ const module = {
   id = "material",
   display = { name = "Material" },
   classifier = "",
-  attributes = common.rows,
+  attributes = table.freeze(common.rows),
   properties = {},
   duration = function(ctx: reader.Ctx)
     return ctx.duration

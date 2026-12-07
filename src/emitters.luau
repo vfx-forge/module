@@ -434,6 +434,12 @@ local function processRandomizers(obj: Instance, scope: types.scope)
   end
 end
 
+type Driven = { key: string, source: string, name: string, queue: { any } }
+
+const function byKey(a: Driven, b: Driven): boolean
+  return a.key < b.key
+end
+
 -- drives every Forge*Mods_* target on an instance that no effect module claims,
 -- with no effect code written for that target. it only ever sees what
 -- emitters.dispatch is handed, and the registry scan never selects a plain
@@ -464,6 +470,11 @@ function emitters.applyMods(
 )
   const stored = from or obj
   const opts = if owner ~= nil or delay ~= nil then { owner = owner, delay = delay } else nil
+
+  -- driven in the order of their keys, not the map's hash order, since each
+  -- driver rolls its randomizers from the effect's generator as it starts,
+  -- and an attribute added to the instance would reshuffle the draws
+  local driven: { Driven }? = nil
 
   for key in (if map ~= nil then map else attr.map(stored)) do
     local source: string? = nil
@@ -501,7 +512,20 @@ function emitters.applyMods(
       continue
     end
 
-    drive(obj, source :: string, name :: string, queue, scope, duration, opts)
+    driven = driven or {}
+    table.insert(driven :: { Driven }, { key = key, source = source :: string, name = name :: string, queue = queue })
+  end
+
+  if driven == nil then
+    return
+  end
+
+  if #driven > 1 then
+    table.sort(driven, byKey)
+  end
+
+  for _, held in driven do
+    drive(obj, held.source, held.name, held.queue, scope, duration, opts)
   end
 end
 
@@ -526,12 +550,19 @@ function emitters.outlasting(from: Instance): Lasting?
   end
 
   local out: Lasting? = nil
+  const keys = {}
 
   for key, raw in map do
-    if type(raw) ~= "string" then
-      continue
+    if type(raw) == "string" then
+      table.insert(keys, key)
     end
+  end
 
+  -- in the order of their keys, since each driver rolls from the effect's
+  -- generator as it starts. worked out once per read, so no emit sorts
+  table.sort(keys)
+
+  for _, key in keys do
     for source, prefix in mods.PREFIX do
       if string.sub(key, 1, #prefix) ~= prefix then
         continue

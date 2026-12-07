@@ -133,7 +133,7 @@ const module = {
   id = "force",
   display = { name = "Force" },
   classifier = "",
-  attributes = common.rows,
+  attributes = table.freeze(common.rows),
   properties = {},
   duration = function(ctx: reader.Ctx)
     return ctx.duration
