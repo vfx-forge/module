@@ -1760,6 +1760,75 @@ harness.suite(function()
       watch.stop()
     end)
 
+    test("a cached module untagged and tagged again mid-load is unloaded once, only when it goes", function()
+      fresh()
+
+      local module = keyOf("Fade", false)
+      local unloads = 0
+      local added: (Instance) -> () = function() end
+      local removed: (Instance) -> () = function() end
+
+      -- one table for every require, as the engine caches a module's answer
+      local shared = effect({
+        params = function()
+          coroutine.yield()
+
+          return {}
+        end,
+        unload = function()
+          unloads += 1
+        end,
+      })
+
+      local host = {
+        tagged = function()
+          return {}
+        end,
+        added = function(fn: (Instance) -> ())
+          added = fn
+
+          return { Disconnect = function() end } :: any
+        end,
+        removed = function(fn: (Instance) -> ())
+          removed = fn
+
+          return { Disconnect = function() end } :: any
+        end,
+        require = function(_: ModuleScript)
+          return shared
+        end,
+      }
+
+      local warnings = harness.captureWarnings(function()
+        watch.start(host)
+
+        local first = coroutine.create(added)
+        local second = coroutine.create(added)
+
+        assert(coroutine.resume(first, module))
+        removed(module)
+        assert(coroutine.resume(second, module))
+        assert(coroutine.resume(first))
+
+        expect(unloads).toBe(0)
+
+        assert(coroutine.resume(second))
+      end)
+
+      expect(warnings).toEqual({})
+      expect(unloads).toBe(0)
+      expect(custom.get(module)).toBe(registry.get("my_effect"))
+
+      removed(module)
+
+      expect(unloads).toBe(1)
+      expect(registry.get("my_effect")).toBe(nil)
+
+      watch.stop()
+
+      expect(unloads).toBe(1)
+    end)
+
     test("a waiting copy whose classifier now shares a tag keeps waiting, said once", function()
       fresh()
 

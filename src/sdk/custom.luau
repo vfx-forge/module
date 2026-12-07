@@ -54,9 +54,18 @@ local function unload(fn: (() -> ())?, path: string)
   end
 end
 
+-- each author table an add has in hand while its params may yield, counted,
+-- since a cached require hands the same table to every add of its module
+local loading: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
 -- a version that ran its top level but was not registered is unloaded, unless
--- the very table is one that is registered, as a cached require answers
+-- the very table is one that is registered, or one another add still has in
+-- hand, as a cached require answers: the last call standing unloads it
 local function discard(author: any, path: string, fn: (() -> ())?)
+  if loading[author] ~= nil then
+    return
+  end
+
   for _, entry in entries do
     if rawequal(entry.author, author) then
       return
@@ -193,11 +202,27 @@ function custom.add(key: any, author: any, path: string, alias: string?): (boole
 
   -- read where the classifier is checked: nothing yields from there on, so
   -- what it finds still holds when the module goes in
-  const module, found, fn = load.assemble(author, path, function()
+  const held = type(author) == "table"
+
+  if held then
+    loading[author] = (loading[author] or 0) + 1
+  end
+
+  const assembled, module, found, fn = pcall(load.assemble, author, path, function()
     standing = standingOf(key, id, copy)
 
     return (standing :: standing).except
   end, alias)
+
+  if held then
+    const left = loading[author] - 1
+
+    loading[author] = if left > 0 then left else nil
+  end
+
+  if not assembled then
+    error(module, 0)
+  end
 
   if generations[key] ~= generation then
     discard(author, path, fn)
@@ -256,7 +281,7 @@ function custom.add(key: any, author: any, path: string, alias: string?): (boole
   end
 
   if previous ~= nil then
-    unload(previous.unload, previous.path)
+    discard(previous.author, previous.path, previous.unload)
 
     if previous.module.id ~= module.id then
       promote(previous.module.id)
