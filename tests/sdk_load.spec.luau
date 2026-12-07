@@ -1530,6 +1530,136 @@ harness.suite(function()
 
       expect(registry.get("my_effect")).toBe(nil)
     end)
+
+    -- an add whose params yield, left parked until `resume` runs it on
+    local function parked(key: Instance, extra: { [string]: any }, path: string)
+      local co = coroutine.create(custom.add)
+
+      extra.params = function()
+        coroutine.yield()
+
+        return {}
+      end
+
+      assert(coroutine.resume(co, key, effect(extra), path))
+
+      return function()
+        local ok, added, found = coroutine.resume(co)
+
+        assert(ok, tostring(added))
+
+        return added, found
+      end
+    end
+
+    test("a copy whose params yield while the original arrives steps aside for it", function()
+      fresh()
+
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+      local resume = parked(copy, { display = { name = "Copy" } }, "Export.Code.Fade")
+
+      custom.add(original, effect({ display = { name = "Original" } }), "ReplicatedStorage.Fade")
+
+      local ok, found = resume()
+
+      expect(ok).toBe(true)
+      expect(found).toEqual({})
+      expect(registry.get("my_effect").display.name).toBe("Original")
+
+      custom.remove(original)
+
+      expect(registry.get("my_effect").display.name).toBe("Copy")
+    end)
+
+    test("a copy whose params yield while the original leaves takes the id", function()
+      fresh()
+
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      custom.add(original, effect({ display = { name = "Original" } }), "ReplicatedStorage.Fade")
+
+      local resume = parked(copy, { display = { name = "Copy" } }, "Export.Code.Fade")
+
+      custom.remove(original)
+
+      expect((resume())).toBe(true)
+      expect(registry.get("my_effect").display.name).toBe("Copy")
+      expect(custom.get(copy)).toBe(registry.get("my_effect"))
+    end)
+
+    test("an original whose params yield while the copy it displaces goes leaves no copy behind", function()
+      fresh()
+
+      local log = {}
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      custom.add(copy, counted("Copy", log), "Export.Code.Fade")
+
+      local resume = parked(original, { display = { name = "Original" } }, "ReplicatedStorage.Fade")
+
+      custom.remove(copy)
+
+      expect((resume())).toBe(true)
+      expect(registry.get("my_effect").display.name).toBe("Original")
+
+      custom.remove(original)
+
+      expect(registry.get("my_effect")).toBe(nil)
+      expect(log).toEqual({ "Copy" })
+    end)
+
+    test("a version whose params yield while its key loads again gives way to the later one", function()
+      fresh()
+
+      local log = {}
+      local key = keyOf("Fade", false)
+      local resume = parked(key, {
+        display = { name = "Earlier" },
+        unload = function()
+          table.insert(log, "Earlier")
+        end,
+      }, "ReplicatedStorage.Fade")
+
+      custom.add(key, effect({ display = { name = "Later" } }), "ReplicatedStorage.Fade")
+
+      local ok, found = resume()
+
+      expect(ok).toBe(false)
+      expect(found).toEqual({ "ReplicatedStorage.Fade changed while it loaded" })
+      expect(registry.get("my_effect").display.name).toBe("Later")
+      expect(log).toEqual({ "Earlier" })
+    end)
+
+    test("a waiting copy whose classifier now shares a tag keeps waiting, said once", function()
+      fresh()
+
+      local original = keyOf("Fade", false)
+      local copy = keyOf("Fade", true)
+
+      custom.add(original, effect(), "ReplicatedStorage.Fade")
+      custom.add(copy, effect({ classifier = "Folder.Mine" }), "Export.Code.Fade")
+      custom.add("third", effect({ id = "third", classifier = "Folder.Mine" }), "ReplicatedStorage.Third")
+
+      local warnings = harness.captureWarnings(function()
+        custom.remove(original)
+        custom.add(original, effect(), "ReplicatedStorage.Fade")
+        custom.remove(original)
+      end)
+
+      expect(registry.get("my_effect")).toBe(nil)
+      expect(#warnings).toBe(1)
+      expect(string.find(warnings[1], "Export.Code.Fade keeps waiting for the id my_effect", 1, true) ~= nil).toBe(true)
+      expect(string.find(warnings[1], "shares the tag Mine with third", 1, true) ~= nil).toBe(true)
+
+      custom.remove("third")
+      custom.add(original, effect(), "ReplicatedStorage.Fade")
+      custom.remove(original)
+
+      expect(custom.get(copy)).toBe(registry.get("my_effect"))
+    end)
   end)
 
   harness.describe("classifying a custom effect's instance", function()

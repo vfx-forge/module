@@ -5,7 +5,7 @@ local registry = require("@mod/registry")
 local load = require("@root/sdk/load")
 local runtime = require("@srv/runtime")
 
-type Entry = { path: string, author: any, module: any, unload: (() -> ())?, copy: boolean }
+type Entry = { path: string, author: any, module: any, unload: (() -> ())?, copy: boolean, warned: boolean? }
 
 -- what each tagged module registered, by the key its watcher names it with
 local entries: { [any]: Entry } = {}
@@ -82,14 +82,27 @@ local function claimOf(author: any): string?
   return if type(id) == "string" then id else nil
 end
 
--- the first copy waiting on `id` takes it, now that nothing holds it
+-- the first copy waiting on `id` takes it, now that nothing holds it. a copy
+-- whose classifier now shares a tag with another effect keeps waiting, said
+-- once
 local function promote(id: string)
   if registry.get(id) ~= nil then
     return
   end
 
   for key, entry in aside do
-    if entry.module.id ~= id or load.overlap(entry.module.classifier) ~= nil then
+    if entry.module.id ~= id then
+      continue
+    end
+
+    const overlap = load.overlap(entry.module.classifier)
+
+    if overlap ~= nil then
+      if not entry.warned then
+        entry.warned = true
+        logger.warn(`{entry.path} keeps waiting for the id {id}: {overlap}`)
+      end
+
       continue
     end
 
@@ -99,6 +112,53 @@ local function promote(id: string)
 
     return
   end
+end
+
+type standing = {
+  held: boolean,
+  otherKey: any?,
+  other: Entry?,
+  yields: boolean,
+  displaces: boolean,
+  except: { any },
+}
+
+-- who holds `id` beside `key` and what a copy does about it, read as the
+-- classifier is checked, after the author's params, which can yield, have run
+local function standingOf(key: any, id: string?, copy: boolean): standing
+  const previous = entries[key]
+  const claimed = if id ~= nil then registry.get(id) else nil
+  const except = {}
+
+  if previous ~= nil then
+    table.insert(except, previous.module)
+  end
+
+  -- held by a module other than the version this key replaces
+  const held = claimed ~= nil and (previous == nil or claimed ~= previous.module)
+
+  local otherKey, other = nil, nil
+
+  if held then
+    otherKey, other = holderOf(claimed)
+  end
+
+  const yields = other ~= nil and copy
+  const displaces = other ~= nil and not copy and (other :: Entry).copy
+
+  -- a copy and the module it stands beside share a classifier by right
+  if yields or displaces then
+    table.insert(except, claimed)
+  end
+
+  return {
+    held = held,
+    otherKey = otherKey,
+    other = other,
+    yields = yields,
+    displaces = displaces,
+    except = except,
+  }
 end
 
 -- registers what a tagged module returned under `key`, replacing what that key
@@ -115,37 +175,34 @@ function custom.add(key: any, author: any, path: string, alias: string?): (boole
   const copy = copied(key)
   const previous = entries[key]
   const waiting = aside[key]
-  const claimed = if id ~= nil then registry.get(id) else nil
-  const except = {}
 
-  if previous ~= nil then
-    table.insert(except, previous.module)
-  end
+  local standing: standing? = nil
 
-  local otherKey, other = nil, nil
+  -- read where the classifier is checked: nothing yields from there on, so
+  -- what it finds still holds when the module goes in
+  const module, found, fn = load.assemble(author, path, function()
+    standing = standingOf(key, id, copy)
 
-  if claimed ~= nil and (previous == nil or claimed ~= previous.module) then
-    otherKey, other = holderOf(claimed)
-  end
-
-  const yields = other ~= nil and copy
-  const displaces = other ~= nil and not copy and (other :: Entry).copy
-
-  -- a copy and the module it stands beside share a classifier by right
-  if yields or displaces then
-    table.insert(except, claimed)
-  end
-
-  const module, found, fn = load.assemble(author, path, except, alias)
+    return (standing :: standing).except
+  end, alias)
 
   if module == nil then
     discard(author, path, fn)
     return false, found
   end
 
-  const holder = registry.get(module.id)
+  -- the key was loaded again or taken out while this version's params ran,
+  -- and the later call has the last word
+  if entries[key] ~= previous or aside[key] ~= waiting then
+    discard(author, path, fn)
 
-  if holder ~= nil and (previous == nil or holder ~= previous.module) and not yields and not displaces then
+    return false, { `{path} changed while it loaded` }
+  end
+
+  const now = standing :: standing
+  const other = now.other
+
+  if now.held and not now.yields and not now.displaces then
     discard(author, path, fn)
 
     return false,
@@ -165,13 +222,13 @@ function custom.add(key: any, author: any, path: string, alias: string?): (boole
     registry.unregister(previous.module)
   end
 
-  if yields then
+  if now.yields then
     aside[key] = entry
   else
-    if displaces then
-      entries[otherKey] = nil
+    if now.displaces then
+      entries[now.otherKey] = nil
       registry.unregister((other :: Entry).module)
-      aside[otherKey] = other
+      aside[now.otherKey] = other
     end
 
     registry.register(module, true)

@@ -916,12 +916,18 @@ end
 -- the effect module the runtime registers for what a tagged module returned,
 -- or nil and every reason it was refused, and the unload it held when load
 -- read it, which the caller calls in place of reading the author's table
--- again, refused or not. `path` names the module in a reason, `except` are the
--- modules whose classifiers it may share (the version it replaces, or the one
--- a copy stands beside), and `alias` the name
--- its source runs under when that is not `path`, which its reported failures
--- name as `path` instead
-function load.assemble(author: any, path: string, except: { any }?, alias: string?): (any?, { string }, (() -> ())?)
+-- again, refused or not. `path` names the module in a reason, `except`
+-- answers the modules whose classifiers it may share (the version it replaces,
+-- or the one a copy stands beside), asked after the author's params have run,
+-- since they can yield and the registry move on meanwhile, and `alias` the
+-- name its source runs under when that is not `path`, which its reported
+-- failures name as `path` instead
+function load.assemble(
+  author: any,
+  path: string,
+  except: (() -> { any })?,
+  alias: string?
+): (any?, { string }, (() -> ())?)
   if type(author) ~= "table" then
     return nil, { `{path} answers a {typeof(author)}, not an effect table` }
   end
@@ -1013,7 +1019,7 @@ function load.assemble(author: any, path: string, except: { any }?, alias: strin
     table.insert(found, if string.sub(problem, 1, #prefix) == prefix then string.sub(problem, #prefix + 1) else problem)
   end
 
-  local overlap = load.overlap(author.classifier, except)
+  local overlap = load.overlap(author.classifier, if except ~= nil then except() else nil)
 
   if overlap ~= nil then
     table.insert(found, overlap)
