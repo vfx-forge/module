@@ -54,6 +54,9 @@ const UNSCALED = table.freeze({
 local sample: (track: any, elapsed: number) -> any = nil :: any
 local timing: (attrs: any, mine: any?, staying: boolean?) -> any = nil :: any
 
+-- the rows an open editor holds for a ref in place of its stored ones
+local drafts: { [Instance]: { [string]: any } } = {}
+
 -- every ref whose loop already has a continuous bolt standing, so the loop's later ticks start none beside it
 const Staying: { [Instance]: { any } } = {}
 
@@ -505,6 +508,23 @@ function play.emit(ctx: any, attrs: any)
 
     place(1)
 
+    -- the curve an open editor holds, which a bolt lays itself along again whenever it changes. once the editor
+    -- lets go, a bolt still following its rows goes back to the stored curve, so a cancelled or undone edit leaves
+    -- none on the dropped one; an applied edit is a Path change, which stops it following, and it keeps the curve
+    -- it last held to its end
+    const function curveNow(held: path_curve.Curve): path_curve.Curve
+      const draft = drafts[ref]
+      const drawn = if draft then draft.Path else nil
+
+      if drawn ~= nil then
+        return drawn
+      end
+
+      return if following then attrs.Path else held
+    end
+
+    local laid = curveNow(attrs.Path)
+
     const startShift = shiftAt(0)
     const start = placeOf(startShift)
     local taper = taperAt(0)
@@ -512,7 +532,7 @@ function play.emit(ctx: any, attrs: any)
     const b: strike.Bolt = {
       next = rng.generator(random:NextInteger(1, SEED_MAX)),
       shape = nil :: any,
-      bend = path.bend(attrs.Path),
+      bend = path.bend(laid),
       fitted = {},
       joints = {},
       targets = {},
@@ -863,6 +883,13 @@ function play.emit(ctx: any, attrs: any)
 
       local changed = false
       local refit = false
+      const wanted = curveNow(laid)
+
+      if wanted ~= laid and not lost then
+        laid = wanted
+        b.bend = path.bend(wanted)
+        refit = true
+      end
 
       if state.strike > strikeIndex then
         -- impacts belong to the first strike, so a hitch that skips past its end still fires the ones not reached
@@ -1145,6 +1172,7 @@ end
 function play.bind(readers: any)
   sample = readers.sample
   timing = readers.timing
+  drafts = readers.drafts
 
   return play
 end
