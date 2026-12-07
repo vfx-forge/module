@@ -15,6 +15,10 @@ const HALF = SIZE / 2
 const REF = CFrame.new(3, -2, 7) * CFrame.fromOrientation(0.4, 1.1, -0.3)
 const SHAPES = { "Box", "Cylinder", "Disc", "Sphere" }
 
+-- the lightning's attachment as it sits in its part, turned and off center, and the part's frame in its space
+const ATTACHED = CFrame.new(1.2, -2.5, 3) * CFrame.fromOrientation(0.7, -0.4, 1.9)
+const HOST = ATTACHED:Inverse()
+
 -- lune's CFrame.lookAt faces away from its target where Studio's faces it, and a shape's frame is built on it, so
 -- which way out is is read off the host
 const SENSE = CFrame.lookAt(Vector3.zero, Vector3.xAxis).LookVector.X
@@ -123,7 +127,7 @@ harness.suite(function()
             const shape = emissionOf({ Shape = name, ShapeStyle = style, Target = target })
 
             for _ = 1, DRAWS do
-              const placed = emission.place(shape, SIZE)
+              const placed = emission.place(shape, CFrame.identity, SIZE)
 
               expect((placed.lift ~= nil) == (target == "Direction")).toBe(true)
               expect(inside(name, startOf(placed), style == "Surface")).toBe(true)
@@ -135,16 +139,121 @@ harness.suite(function()
 
     test("a host of no size starts every bolt at the ref, facing Direction's side", function()
       const shape = emissionOf({ Shape = "Sphere", Target = "Direction", EmissionDirection = "Right" })
-      const placed = emission.place(shape, Vector3.zero)
+      const placed = emission.place(shape, HOST, Vector3.zero)
       const lift = placed.lift :: any
 
       expect(near(lift.Position, Vector3.zero)).toBe(true)
       expect(near(lift.UpVector, Vector3.xAxis * SENSE)).toBe(true)
     end)
 
+    test("None takes nothing from the emit's generator, and a shape one seed", function()
+      const random = Random.new(5)
+      const twin = Random.new(5)
+
+      expect(emission.seed(rowsOf({ Shape = "None" }), random)).toBe(nil)
+      expect(random:NextInteger(1, 1000) == twin:NextInteger(1, 1000)).toBe(true)
+      expect(emission.seed(rowsOf({ Shape = "Disc" }), random)).toBe(twin:NextInteger(1, 2 ^ 31 - 2))
+      expect(random:NextInteger(1, 1000) == twin:NextInteger(1, 1000)).toBe(true)
+    end)
+
+    test("a turned attachment off the part's center keeps every start in the part, facing the part's sides", function()
+      for _, name in SHAPES do
+        for _, style in { "Volume", "Surface" } do
+          for _, target in { "End", "Direction" } do
+            const shape = emissionOf({ Shape = name, ShapeStyle = style, Target = target })
+
+            for _ = 1, DRAWS do
+              const placed = emission.place(shape, HOST, SIZE)
+              const inPart = ATTACHED:PointToWorldSpace(startOf(placed))
+
+              expect(inside(name, inPart, style == "Surface")).toBe(true)
+
+              -- a box's surface start shoots out of the part's top, whatever way the attachment is turned
+              if name == "Box" and style == "Surface" and target == "Direction" then
+                const up = ATTACHED:VectorToWorldSpace((placed.lift :: any).UpVector)
+
+                expect(near(up, Vector3.yAxis * SENSE)).toBe(true)
+              end
+            end
+          end
+        end
+      end
+    end)
+
+    test("a restrike draws a new start, a reshape keeps it, and a skipped strike still takes its draw", function()
+      const asked = { count = 0 }
+
+      const function host()
+        asked.count += 1
+
+        return CFrame.identity, SIZE
+      end
+
+      const rows = { Shape = "Sphere", ShapeFace = "InAndOut", Target = "Direction" }
+      const steady = emission.starts(emissionOf(rows, 7))
+      const hitched = emission.starts(emissionOf(rows, 7))
+
+      const first = emission.at(steady, 1, host) :: emission.Placement
+
+      -- Jitter and Flow reshape within a strike, asking for the strike they are in
+      for _ = 1, 5 do
+        expect(emission.at(steady, 1, host)).toBe(first)
+      end
+
+      expect(asked.count).toBe(1)
+
+      const second = emission.at(steady, 2, host) :: emission.Placement
+      const third = emission.at(steady, 3, host) :: emission.Placement
+
+      expect(startOf(second) ~= startOf(first)).toBe(true)
+      expect(startOf(third) ~= startOf(second)).toBe(true)
+
+      -- a hitch past strike 2 lands strike 3 where the steady bolt's third start is
+      emission.at(hitched, 1, host)
+
+      const skipped = emission.at(hitched, 3, host) :: emission.Placement
+
+      expect(startOf(skipped) == startOf(third)).toBe(true)
+      expect(skipped.lift == third.lift).toBe(true)
+    end)
+
+    test("a bolt shooting down the ref's up axis turns half way round, unrolled", function()
+      const shape = emissionOf({
+        Shape = "Box",
+        ShapeStyle = "Surface",
+        EmissionDirection = "Bottom",
+        Target = "Direction",
+        ShapeFace = if SENSE > 0 then "Outward" else "Inward",
+      })
+      const lift = emission.place(shape, CFrame.identity, SIZE).lift :: any
+
+      expect(math.abs(lift.Position.Y + HALF.Y) < EPSILON).toBe(true)
+      expect(near(lift.UpVector, -Vector3.yAxis)).toBe(true)
+      expect(near(lift.RightVector, Vector3.xAxis)).toBe(true)
+      expect(near(lift.LookVector, Vector3.zAxis)).toBe(true)
+    end)
+
+    test("a cylinder's bolts shoot out of its curved side and a disc's out of its face", function()
+      const cylinder =
+        emissionOf({ Shape = "Cylinder", ShapeStyle = "Surface", ShapeFace = "Outward", Target = "Direction" })
+      const disc = emissionOf({ Shape = "Disc", ShapeStyle = "Surface", ShapeFace = "Outward", Target = "Direction" })
+
+      for _ = 1, DRAWS do
+        const side = emission.place(cylinder, CFrame.identity, SIZE).lift :: any
+        const p = side.Position
+        const radial = Vector3.new(0, p.Y, p.Z)
+
+        expect(near(side.UpVector, radial.Unit * SENSE)).toBe(true)
+
+        const face = emission.place(disc, CFrame.identity, SIZE).lift :: any
+
+        expect(near(face.UpVector, Vector3.yAxis * SENSE)).toBe(true)
+      end
+    end)
+
     test("End and Ground move the start alone, as StartOffset does", function()
       const shape = emissionOf({ Shape = "Sphere", Target = "Ground" })
-      const placed = emission.place(shape, SIZE)
+      const placed = emission.place(shape, CFrame.identity, SIZE)
       const offset = Vector3.new(0, 1, 0)
       const shift = emission.shift(offset, placed)
 
@@ -158,7 +267,7 @@ harness.suite(function()
         const sign = if face == "Outward" then SENSE else -SENSE
 
         for _ = 1, DRAWS do
-          const lift = emission.place(shape, Vector3.new(8, 8, 8)).lift :: any
+          const lift = emission.place(shape, CFrame.identity, Vector3.new(8, 8, 8)).lift :: any
 
           expect(near(lift.UpVector, lift.Position.Unit * sign)).toBe(true)
         end
@@ -171,7 +280,7 @@ harness.suite(function()
       local outward, inward = 0, 0
 
       for _ = 1, DRAWS do
-        const lift = emission.place(shape, Vector3.new(8, 8, 8)).lift :: any
+        const lift = emission.place(shape, CFrame.identity, Vector3.new(8, 8, 8)).lift :: any
         const along = lift.UpVector:Dot(lift.Position.Unit) * SENSE
 
         if along > 1 - EPSILON then
@@ -188,7 +297,7 @@ harness.suite(function()
     test("a bolt facing the ref's up axis keeps the ref's frame unrolled", function()
       const shape =
         emissionOf({ Shape = "Box", Target = "Direction", ShapeFace = if SENSE > 0 then "Outward" else "Inward" })
-      const lift = emission.place(shape, SIZE).lift :: any
+      const lift = emission.place(shape, CFrame.identity, SIZE).lift :: any
 
       expect(near(lift.RightVector, Vector3.xAxis)).toBe(true)
       expect(near(lift.UpVector, Vector3.yAxis)).toBe(true)
@@ -204,9 +313,9 @@ harness.suite(function()
         local differs = false
 
         for _ = 1, 20 do
-          const one = emission.place(a, SIZE)
-          const two = emission.place(b, SIZE)
-          const other = emission.place(c, SIZE)
+          const one = emission.place(a, CFrame.identity, SIZE)
+          const two = emission.place(b, CFrame.identity, SIZE)
+          const other = emission.place(c, CFrame.identity, SIZE)
 
           expect(startOf(one) == startOf(two)).toBe(true)
           expect(one.lift == two.lift).toBe(true)
@@ -238,7 +347,7 @@ harness.suite(function()
       )
 
       for _ = 1, 20 do
-        const placed = emission.place(shape, SIZE)
+        const placed = emission.place(shape, CFrame.identity, SIZE)
         const now = emission.frame(REF, placed, Vector3.zero)
         const finish = now:PointToWorldSpace(aim)
 
@@ -273,7 +382,7 @@ harness.suite(function()
       const finish = REF:PointToWorldSpace(Vector3.new(0, -20, 0))
 
       for _ = 1, 20 do
-        const placed = emission.place(shape, SIZE)
+        const placed = emission.place(shape, CFrame.identity, SIZE)
         const now = emission.frame(REF, placed, emission.shift(Vector3.zero, placed))
 
         expect(near(now.Position, REF:PointToWorldSpace(placed.nudge :: any))).toBe(true)

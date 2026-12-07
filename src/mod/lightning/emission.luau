@@ -12,7 +12,11 @@ export type Emission = {
 -- along the up axis of, else a start that moves alone, as StartOffset does, the end staying where the Target puts it
 export type Placement = { lift: CFrame?, nudge: Vector3? }
 
+-- one bolt's starts, strike by strike, and the strike the last was drawn for
+export type Starts = { shape: Emission, strike: number, placed: Placement? }
+
 const TINY = 1e-6
+const SEED_MAX = 2 ^ 31 - 2
 const HALF_TURN = CFrame.Angles(math.pi, 0, 0)
 
 const emission = {}
@@ -45,6 +49,16 @@ function emission.shaped(attrs: any): boolean
   return bezier_common.SHAPES[attrs.Shape] ~= nil
 end
 
+-- the seed a bolt draws its starts from, taken from the emit's generator only for a shape, so a lightning with none
+-- draws what it always did
+function emission.seed(attrs: any, random: Random): number?
+  if not emission.shaped(attrs) then
+    return nil
+  end
+
+  return random:NextInteger(1, SEED_MAX)
+end
+
 -- nil while Shape is None. `random` is the bolt's own generator, which every start of every strike is drawn from
 function emission.of(attrs: any, random: Random): Emission?
   const draw = bezier_common.SHAPES[attrs.Shape]
@@ -64,11 +78,13 @@ function emission.of(attrs: any, random: Random): Emission?
   }
 end
 
--- one strike's start in a shape of size centered on the ref. a host of no size starts every bolt at the ref, facing
--- the Direction row's face, since a point has no outside to face
-function emission.place(shape: Emission, size: Vector3): Placement
-  const draw = if size == Vector3.zero then bezier_common.SHAPES.Box else shape.draw
-  const at = draw(CFrame.identity, size, shape.options)
+-- one strike's start in the shape laid in the part, host being the part's frame in the ref's space, as a bezier or a
+-- mesh lays it. a host of no size starts every bolt at the ref, facing the Direction row's face, since a point has no
+-- outside to face
+function emission.place(shape: Emission, host: CFrame, size: Vector3): Placement
+  const sized = size ~= Vector3.zero
+  const draw = if sized then shape.draw else bezier_common.SHAPES.Box
+  const at = draw(if sized then host else CFrame.identity, size, shape.options)
 
   if not shape.aimed then
     return { nudge = at.Position }
@@ -79,6 +95,29 @@ function emission.place(shape: Emission, size: Vector3): Placement
   const direction = if inward then -at.LookVector else at.LookVector
 
   return { lift = CFrame.new(at.Position) * upTo(direction) }
+end
+
+function emission.starts(shape: Emission): Starts
+  return { shape = shape, strike = 0 }
+end
+
+-- the start of a strike, drawn once for every strike since the last asked, so strike k always takes the k-th draw,
+-- a hitch that skips strikes included, and a reshape within a strike keeps its start. host answers the part's frame
+-- in the ref's space and its size, asked only when a start is drawn
+function emission.at(starts: Starts, strike: number, host: () -> (CFrame, Vector3)): Placement?
+  if strike <= starts.strike then
+    return starts.placed
+  end
+
+  const frame, size = host()
+
+  for _ = starts.strike + 1, strike do
+    starts.placed = emission.place(starts.shape, frame, size)
+  end
+
+  starts.strike = strike
+
+  return starts.placed
 end
 
 -- the frame a bolt is fit from: the ref's, turned and moved by the strike's lift, then moved by shift

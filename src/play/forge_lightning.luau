@@ -245,15 +245,16 @@ const function endOf(ref: Instance, picked: Attachment?): Attachment?
   return if found and found:IsA("Attachment") then found else nil
 end
 
--- the size of the part the lightning sits in, which its Shape is drawn at; none for any other parent
-const function hostSize(ref: Instance): Vector3
+-- the part the lightning sits in, which its Shape is laid in: the part's frame in the ref's space and its size. any
+-- other parent has no size
+const function hostOf(ref: Attachment): (CFrame, Vector3)
   const host = ref.Parent
 
   if host and host:IsA("BasePart") and not host:IsA("Terrain") then
-    return host.Size
+    return ref.WorldCFrame:ToObjectSpace(host.CFrame), host.Size
   end
 
-  return Vector3.zero
+  return CFrame.identity, Vector3.zero
 end
 
 const function childrenOf(folder: Folder?): { Instance }
@@ -441,16 +442,11 @@ function play.emit(ctx: any, attrs: any)
   const timings = {}
   const mines = {}
   const placings = {}
-  const shaped = emission.shaped(attrs)
 
   for i = 1, count do
     timings[i] = random:NextInteger(1, SEED_MAX)
     mines[i] = apart(attrs)
-
-    -- drawn only for a shape, so a lightning with none draws what it always did
-    if shaped then
-      placings[i] = random:NextInteger(1, SEED_MAX)
-    end
+    placings[i] = emission.seed(attrs, random)
   end
 
   -- one Highlight covers every bolt of the emit, so they all disappear together once the last hold is over, and none
@@ -473,11 +469,16 @@ function play.emit(ctx: any, attrs: any)
     local mine = given
     -- where the strike showing starts in the Shape, drawn anew for every strike from the bolt's own generator
     const shape = if placing then emission.of(attrs, Random.new(placing)) else nil
+    const starts = if shape then emission.starts(shape) else nil
     local placed: emission.Placement? = nil
 
-    const function place()
-      if shape then
-        placed = emission.place(shape, hostSize(ref))
+    const function host()
+      return hostOf(ref)
+    end
+
+    const function place(strike: number)
+      if starts then
+        placed = emission.at(starts, strike, host)
       end
     end
 
@@ -502,7 +503,7 @@ function play.emit(ctx: any, attrs: any)
       return if rate > 0 then 1 / rate else math.huge
     end
 
-    place()
+    place(1)
 
     const startShift = shiftAt(0)
     const start = placeOf(startShift)
@@ -675,7 +676,7 @@ function play.emit(ctx: any, attrs: any)
 
     local nextReshape = after(0, period)
     local nextSpray = FLOW_ALONG
-    local placed = CFrame.identity
+    local carried = CFrame.identity
     local fresh = true
     local tip: Attachment? = nil
     -- the rows this bolt last took on, and what they changed that a frame redraws
@@ -872,8 +873,8 @@ function play.emit(ctx: any, attrs: any)
         strikeIndex = state.strike
 
         -- each strike starts somewhere new in the shape, its impacts left over fired from where the last one stood
-        if shape and not lost then
-          place()
+        if starts and not lost then
+          place(state.strike)
           shift = shiftAt(elapsed)
           now = placeOf(shift)
           b.shift = shift
@@ -950,8 +951,8 @@ function play.emit(ctx: any, attrs: any)
       const still = now == b.atFit
       const toWorld = if still then CFrame.identity else now * b.atFit:Inverse()
 
-      if drawn and toWorld ~= placed then
-        placed = toWorld
+      if drawn and toWorld ~= carried then
+        carried = toWorld
         mesh.move(drawn, toWorld)
       end
 

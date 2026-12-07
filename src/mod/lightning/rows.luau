@@ -174,14 +174,14 @@ rows.attributes = {
     :label("Reach")
     :hint("How far below the attachment a surface is looked for. Nothing found, the bolt ends in the air."),
   Shape = knob("None"):options({ "None", "Box", "Cylinder", "Disc", "Sphere" }):label("Shape"):hint(
-    "Where each bolt starts. None starts every bolt at the lightning. A shape the size of the part the lightning is in, centered on the lightning, starts each bolt somewhere in it, anew on every strike. On End and Ground the ends stay where the Target puts them; on Direction each bolt shoots out of its start the way Face says."
+    "Where each bolt starts. None starts every bolt at the lightning. Any other shape, laid in the part the lightning is in and sized to it, starts each bolt somewhere in it, anew on every strike. On End and Ground the ends stay where the Target puts them; on Direction each bolt shoots out of its start the way Face says."
   ),
   EmissionDirection = knob("Top")
     :options({ "Back", "Bottom", "Front", "Left", "Right", "Top" })
     :hidden(unshaped)
     :label("Direction")
     :hint(
-      "Which side of the shape is its front: the face a box or a disc starts bolts on with Surface, the cap a partial sphere keeps, the end a partial cylinder narrows to."
+      "Which side of the part is the shape's front: the face a box or a disc starts bolts on with Surface, and the cap a partial sphere keeps."
     ),
   ShapeStyle = knob("Volume")
     :options({ "Volume", "Surface" })
