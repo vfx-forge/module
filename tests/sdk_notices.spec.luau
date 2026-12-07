@@ -224,6 +224,86 @@ harness.suite(function()
       expect(body).toBe("SparkBurst line 9: a:1: b")
     end)
 
+    test("a failure raised inside the runtime keeps its place, but for an sdk refusal", function()
+      const source = "ReplicatedStorage.Effects.Fire"
+      const runtime = "ReplicatedStorage.ForgeVFX"
+
+      local _, body =
+        notices.failed("Fire", `{runtime}.sdk.v1.facade:812: attempt to index nil with 'Parent'`, source, runtime)
+
+      expect(body).toBe("Attempt to index nil with 'Parent' (ForgeVFX facade:812)")
+
+      _, body =
+        notices.failed("Fire", `{runtime}.mod.logger:8: [Forge Emit API]: sdk.lock runs in emit only `, source, runtime)
+
+      expect(body).toBe("sdk.lock runs in emit only")
+
+      _, body = notices.failed("Fire", "ReplicatedStorage.ForgeVFXEffects.Fire:3: boom", nil, runtime)
+
+      expect(body).toBe("Fire line 3: boom")
+
+      _, body = notices.failed("Fire", "/home/me/forge-vfx/src/sdk/v1/facade:5: boom", nil, "/home/me/forge-vfx/src")
+
+      expect(body).toBe("Boom (ForgeVFX facade:5)")
+    end)
+
+    test("a name in any script folds only a lead that is that name", function()
+      const names = { "Огненный шар", "fireball", "火", "", "?", "  " }
+
+      local headline, body = notices.said(
+        "Огненный шар",
+        "Предупреждение: слишком много частиц",
+        names
+      )
+
+      expect(headline).toBe("Огненный шар warned")
+      expect(body).toBe("Предупреждение: слишком много частиц")
+
+      headline, body = notices.said(
+        "Огненный шар",
+        "Огненный шар: слишком много частиц",
+        names
+      )
+
+      expect(headline).toBe("Огненный шар warned")
+      expect(body).toBe("слишком много частиц")
+
+      _, body = notices.said("火", "火: no ground", names)
+
+      expect(body).toBe("No ground")
+
+      _, body = notices.said("火", "水: no ground", names)
+
+      expect(body).toBe("水: no ground")
+
+      _, body = notices.said("?", "?: boom", { "?", "" })
+
+      expect(body).toBe("?: boom")
+
+      _, body = notices.said("?", "...: boom", { "?" })
+
+      expect(body).toBe("...: boom")
+    end)
+
+    test("a lead that names only the instance the effect played on is kept", function()
+      fresh()
+
+      custom("leads", function(sdk: any, ctx: any)
+        sdk.warn(ctx, "Attachment: no parent part")
+      end)
+
+      const attachment = harness.make("Folder")
+
+      attachment.Name = "Attachment"
+
+      const taken = listened(function()
+        effects.emit(0, attachment)
+      end)
+
+      expect(#taken).toBe(1)
+      expect(taken[1].body).toBe("Attachment: no parent part")
+    end)
+
     test("an sdk call the author misused is told at the author's line, not the runtime's", function()
       fresh()
 

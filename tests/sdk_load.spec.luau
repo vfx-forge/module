@@ -2066,7 +2066,7 @@ harness.suite(function()
         "a",
         effect({
           template = function()
-            error(`{alias}:7: template boom, then {alias}1:3`, 0)
+            error(`{alias}:7: template boom, then {alias}_1:3`, 0)
           end,
         }),
         "ReplicatedStorage.MyEffect",
@@ -2076,7 +2076,7 @@ harness.suite(function()
       local ok, err = pcall(registry.get("my_effect").template)
 
       expect(ok).toBe(false)
-      expect(err).toBe(`ReplicatedStorage.MyEffect:7: template boom, then {alias}1:3`)
+      expect(err).toBe(`ReplicatedStorage.MyEffect:7: template boom, then {alias}_1:3`)
     end)
 
     test("a failure that is no string is passed on as its text", function()
@@ -2111,7 +2111,7 @@ harness.suite(function()
         "a",
         effect({
           emit = function()
-            error(`{alias}:20: emit boom, then {alias}1:3`, 0)
+            error(`{alias}:20: emit boom, then {alias}_1:3`, 0)
           end,
         }),
         "ReplicatedStorage.MyEffect",
@@ -2125,8 +2125,32 @@ harness.suite(function()
       expect(#warnings).toBe(1)
       expect(string.find(warnings[1], "Line 20: emit boom", 1, true) ~= nil).toBe(true)
 
-      -- another clone whose name only starts with this one's is left alone
-      expect(string.find(warnings[1], `then {alias}1:3`, 1, true) ~= nil).toBe(true)
+      -- a module named after this clone, cloned in turn, is left alone
+      expect(string.find(warnings[1], `then {alias}_1:3`, 1, true) ~= nil).toBe(true)
+    end)
+
+    test("names the module's path where its error names an earlier clone of the same source", function()
+      fresh()
+
+      custom.add(
+        "a",
+        effect({
+          emit = function()
+            error("VFXForgeEffects.MyEffect_1:42: emit boom, not XVFXForgeEffects.MyEffect_2:1", 0)
+          end,
+        }),
+        "ReplicatedStorage.MyEffect",
+        "VFXForgeEffects.MyEffect_4"
+      )
+
+      local warnings = harness.captureWarnings(function()
+        effects.emit(0, tagged())
+      end)
+
+      expect(#warnings).toBe(1)
+      expect(string.find(warnings[1], "Line 42: emit boom, not XVFXForgeEffects.MyEffect_2:1", 1, true) ~= nil).toBe(
+        true
+      )
     end)
 
     test("is left as it was when the module ran under its own path", function()

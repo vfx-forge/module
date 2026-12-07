@@ -67,9 +67,10 @@ local function flat(text: string): string
 end
 
 -- a name as a person reads it, so Ground Crack, GroundCrack and ground_crack
--- are one name
+-- are one name. only ASCII space and punctuation go, so a name in any other
+-- script is still itself, never ""
 local function squashed(name: string): string
-  return string.lower((string.gsub(name, "[^%w]", "")))
+  return string.lower((string.gsub(name, "[%s%p]", "")))
 end
 
 -- a sentence's first letter raised, unless its first word is a name in code
@@ -117,8 +118,10 @@ function notices.said(name: string, text: string, names: { string }): (string, s
   const known = {}
 
   for _, each in names do
-    if type(each) == "string" and each ~= "" then
-      known[squashed(each)] = true
+    const key = if type(each) == "string" then squashed(each) else ""
+
+    if key ~= "" then
+      known[key] = true
     end
   end
 
@@ -130,23 +133,36 @@ function notices.said(name: string, text: string, names: { string }): (string, s
 
   const subject, cannot = cannotOf(lead)
   const named = subject == "" or known[squashed(subject)] == true
+  const squashedLead = squashed(lead)
 
   if cannot and named then
     return `{name} can't play here`, capitalized(rest)
   end
 
-  if not cannot and known[squashed(lead)] then
+  if not cannot and squashedLead ~= "" and known[squashedLead] then
     return warned, capitalized(rest)
   end
 
   return warned, capitalized(text)
 end
 
+-- whether `chunk` is `root` or a module under it, by Studio's dots or a
+-- file path's slashes
+local function under(chunk: string, root: string): boolean
+  const after = string.sub(chunk, #root + 1, #root + 1)
+
+  return string.sub(chunk, 1, #root) == root and (after == "" or after == "." or after == "/" or after == "\\")
+end
+
+notices.under = under
+
 -- the headline and the words of the effect `name`'s failure, `text` the first
 -- line of its message. an error raised at a line of `source`, the effect's own
 -- module, names that line alone; one raised in a module under it names that
--- module too
-function notices.failed(name: string, text: string, source: string?): (string, string)
+-- module too. one raised inside `runtime`, the runtime's own modules, keeps
+-- where it was raised at its end, so a bug of the runtime's can be found from
+-- a user's Output, but for an sdk refusal, whose place says nothing
+function notices.failed(name: string, text: string, source: string?, runtime: string?): (string, string)
   const headline = `{name} failed`
   const chunk, line, said = string.match(text, "^(.-):(%d+): (.*)$")
 
@@ -156,9 +172,20 @@ function notices.failed(name: string, text: string, source: string?): (string, s
 
   -- the logger's prefix on an sdk refusal, and the space it ends a raise with
   local message = string.gsub(said, "%s+$", "")
+  const refusal = string.sub(message, 1, #LOGGED) == LOGGED
 
-  if string.sub(message, 1, #LOGGED) == LOGGED then
+  if refusal then
     message = string.sub(message, #LOGGED + 1)
+  end
+
+  if runtime ~= nil and under(chunk, runtime) then
+    if refusal then
+      return headline, capitalized(message)
+    end
+
+    const where = string.match(chunk, "([^%./\\]+)$") or chunk
+
+    return headline, `{capitalized(message)} (ForgeVFX {where}:{line})`
   end
 
   if source ~= nil and chunk == source then
