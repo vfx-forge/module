@@ -1829,6 +1829,101 @@ harness.suite(function()
       expect(unloads).toBe(1)
     end)
 
+    test("a key removed while another key's add of the same cached table yields leaves it loaded", function()
+      fresh()
+
+      local unloads = 0
+      local yielding = false
+      local first = keyOf("Fade", false)
+      local second = keyOf("Fade", false)
+
+      local shared = effect({
+        params = function()
+          if yielding then
+            coroutine.yield()
+          end
+
+          return {}
+        end,
+        unload = function()
+          unloads += 1
+        end,
+      })
+
+      expect((custom.add(first, shared, "ReplicatedStorage.A"))).toBe(true)
+
+      yielding = true
+
+      local adding = coroutine.create(custom.add)
+
+      assert(coroutine.resume(adding, second, shared, "ReplicatedStorage.B"))
+      custom.remove(first)
+
+      expect(unloads).toBe(0)
+
+      local ok, took = coroutine.resume(adding)
+
+      assert(ok, tostring(took))
+      expect(took).toBe(true)
+      expect(unloads).toBe(0)
+      expect(custom.get(second)).toBe(registry.get("my_effect"))
+
+      custom.remove(second)
+
+      expect(unloads).toBe(1)
+    end)
+
+    test("an add that throws after an overtaken one left it a cached table unloads that table", function()
+      fresh()
+
+      local unloads = 0
+      local module = keyOf("Fade", false)
+      local assemble = load.assemble
+      local throwing = false
+
+      local shared = effect({
+        params = function()
+          coroutine.yield()
+
+          return {}
+        end,
+        unload = function()
+          unloads += 1
+        end,
+      })
+
+      load.assemble = function(...)
+        local out = table.pack(assemble(...))
+
+        if throwing then
+          error("assemble broke", 0)
+        end
+
+        return table.unpack(out, 1, out.n)
+      end
+
+      local first = coroutine.create(custom.add)
+      local second = coroutine.create(custom.add)
+
+      assert(coroutine.resume(first, module, shared, "ReplicatedStorage.Fade"))
+      custom.remove(module)
+      assert(coroutine.resume(second, module, shared, "ReplicatedStorage.Fade"))
+      assert(coroutine.resume(first))
+
+      expect(unloads).toBe(0)
+
+      throwing = true
+
+      local ok, err = coroutine.resume(second)
+
+      load.assemble = assemble
+
+      expect(ok).toBe(false)
+      expect(string.find(tostring(err), "assemble broke", 1, true) ~= nil).toBe(true)
+      expect(unloads).toBe(1)
+      expect(registry.get("my_effect")).toBe(nil)
+    end)
+
     test("a waiting copy whose classifier now shares a tag keeps waiting, said once", function()
       fresh()
 

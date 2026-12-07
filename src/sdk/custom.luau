@@ -220,7 +220,12 @@ function custom.add(key: any, author: any, path: string, alias: string?): (boole
     loading[author] = if left > 0 then left else nil
   end
 
+  -- load never handed back its unload, so it is read raw: an add of the same
+  -- table that was overtaken left the unload to this one
   if not assembled then
+    const raw = if held then rawget(author, "unload") else nil
+
+    discard(author, path, if type(raw) == "function" and debug.info(raw, "s") ~= "[C]" then raw else nil)
     error(module, 0)
   end
 
@@ -312,7 +317,7 @@ function custom.remove(key: any)
 
   entries[key] = nil
   registry.unregister(entry.module)
-  unload(entry.unload, entry.path)
+  discard(entry.author, entry.path, entry.unload)
   promote(entry.module.id)
   resync()
 end
