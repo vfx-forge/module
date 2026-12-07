@@ -101,11 +101,27 @@ const APART = {
 
 type along = { children: { Instance }, host: Attachment?, joint: number, due: boolean }
 
+-- a path read again after the reader's cache let its string go is a new table, so it is compared anchor by anchor
+const function sameCurve(old: any, new: any): boolean
+  if not path_curve.is(old) or not path_curve.is(new) or #old ~= #new then
+    return false
+  end
+
+  for i, anchor in old do
+    const other = new[i]
+
+    if anchor.position ~= other.position or anchor.left ~= other.left or anchor.right ~= other.right then
+      return false
+    end
+  end
+
+  return true
+end
+
 -- a row read again is a new Track even when nothing about it moved
 const function same(old: any, new: any): boolean
-  -- a path reads as one table per stored string, and has no value to compare
   if path_curve.is(old) or path_curve.is(new) then
-    return old == new
+    return old == new or sameCurve(old, new)
   end
 
   if type(old) == "table" and type(new) == "table" then
