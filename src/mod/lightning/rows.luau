@@ -179,7 +179,7 @@ rows.attributes = {
   EmissionDirection = knob("Top")
     :options({ "Back", "Bottom", "Front", "Left", "Right", "Top" })
     :hidden(unshaped)
-    :label("Direction")
+    :label("Side")
     :hint(
       "Which side of the part is the shape's front: the face a box or a disc starts bolts on with Surface, and the cap a partial sphere keeps."
     ),
@@ -189,7 +189,7 @@ rows.attributes = {
     :label("Style")
     :hint("Whether bolts start anywhere inside the shape or only on its surface."),
   ShapePartial = knob(1):min(0):max(1):slider():hidden(whole):label("Partial"):hint(
-    "How much of the shape bolts start in: a sphere's cap around Direction, a disc's ring, a cylinder's narrowing end. 1 is the whole shape."
+    "How much of the shape bolts start in: a sphere's cap around Side, a disc's ring, a cylinder's narrowing end. 1 is the whole shape."
   ),
   ShapeFace = knob("Outward"):options({ "Outward", "Inward", "InAndOut" }):hidden(unaimed):label("Face"):hint(
     "Which way each bolt shoots from its start: out of the shape, into it, or either at random. Spread tilts it from there."

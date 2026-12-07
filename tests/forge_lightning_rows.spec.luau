@@ -22,7 +22,7 @@ const EXPECTED = {
   Spread = { label = "Spread", default = Vector2.zero, mod = true },
   Reach = { label = "Reach", default = 30, unit = "studs", mod = true },
   Shape = { label = "Shape", default = "None" },
-  EmissionDirection = { label = "Direction", default = "Top" },
+  EmissionDirection = { label = "Side", default = "Top" },
   ShapeStyle = { label = "Style", default = "Volume" },
   ShapePartial = { label = "Partial", default = 1 },
   ShapeFace = { label = "Face", default = "Outward" },
