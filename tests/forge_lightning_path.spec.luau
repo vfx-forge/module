@@ -32,6 +32,13 @@ const function finite(p: vector): boolean
     and math.abs(p.z) < 1e9
 end
 
+-- v turned by angle about the unit axis
+const function turned(v: vector, axis: vector, angle: number): vector
+  return v * math.cos(angle)
+    + vector.cross(axis, v) * math.sin(angle)
+    + axis * (vector.dot(axis, v) * (1 - math.cos(angle)))
+end
+
 const function sameVectors(a: { { vector } }, b: { { vector } }): boolean
   if #a ~= #b then
     return false
@@ -687,6 +694,66 @@ harness.suite(function()
 
       expect(fine).toBe(true)
       expect(near(path.along(bend, 1), finish, 1e-4)).toBe(true)
+    end)
+
+    test(
+      "a bolt running exactly back along the drawn chord lands on its end however the lightning is turned",
+      function()
+        const bend = path.bend(ARC) :: path.Bend
+        local landed = true
+
+        for k = 1, 40 do
+          const axis = vector.normalize(vector.create(math.sin(k), math.cos(k * 1.7), math.sin(k * 0.3) + 0.2))
+          const angle = k * 0.37
+          const right = turned(RIGHT, axis, angle)
+          const up = turned(UP, axis, angle)
+          const back = turned(BACK, axis, angle)
+          -- the arc is drawn running down its own -Y, so a bolt up its +Y runs exactly back along it
+          const finish = ORIGIN + up * 20
+
+          path.place(bend, ORIGIN, finish, right, up, back)
+
+          if not near(path.along(bend, 1), finish, 1e-3) or not near(path.along(bend, 0), ORIGIN, 1e-4) then
+            landed = false
+          end
+        end
+
+        expect(landed).toBe(true)
+      end
+    )
+
+    test("a bent bolt's joints and forks move a little as the lightning turns a little", function()
+      -- a curve bulging square to its chord, which the lightning's slow yaw swings around it
+      const sideways = path_curve.fromPlain({
+        { position = { 0, 0, 0 }, right = { 8, 0, 0 } },
+        { position = { 0, -20, 0 }, left = { 8, 0, 0 } },
+      }) :: path_curve.Curve
+      const bend = path.bend(sideways) :: path.Bend
+      const finish = ORIGIN + vector.create(0, -20, 0)
+      const shape = path.make(rng.generator(11), { detail = 16, forks = 3, forkLength = 0.6, jagged = 0.15 })
+      local last: { { vector } }? = nil
+      local worst = 0
+
+      for step = 0, 3600 do
+        const angle = math.rad(step / 10)
+
+        path.place(bend, ORIGIN, finish, turned(RIGHT, UP, angle), UP, turned(BACK, UP, angle))
+
+        const fitted = path.fit(shape, ORIGIN, finish, nil, bend)
+
+        if last then
+          for c, chain in fitted do
+            for j, p in chain do
+              worst = math.max(worst, vector.magnitude(p - last[c][j]))
+            end
+          end
+        end
+
+        last = fitted
+      end
+
+      -- a tenth of a degree swings a point 12 studs out by about 0.02
+      expect(worst < 0.1).toBe(true)
     end)
 
     test("a bent bolt runs from origin to end along the curve, its zigzags within Jagged of it", function()
