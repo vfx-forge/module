@@ -280,6 +280,12 @@ local function drive(
 
     -- how far the ramp's own clock moves this frame, nil once it is over
     local function advance(deltaTime: number): number?
+      -- a frame that moved nothing ends nothing: a step added as its frame is
+      -- due is handed 0, and so is every frame of a paused clock
+      if deltaTime <= 0 then
+        return 0
+      end
+
       local waiting = elapsed < lead
 
       if not waiting then

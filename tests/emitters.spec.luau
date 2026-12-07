@@ -2,6 +2,7 @@ local harness = require("@tests/harness")
 local mod = require("@mod/mod")
 local knob = require("@mod/knob")
 local mods = require("@mod/mods")
+local clock = require("@mod/clock")
 local codec = require("@mod/modifier_codec")
 local frame = require("@mod/modifier_frame")
 local value = require("@mod/value")
@@ -223,6 +224,77 @@ harness.suite(function()
       harness.render(0.25)
 
       expect(near(part.Transparency, 0.6)).toBe(true)
+    end)
+
+    -- a step added between frames is handed only the time since it was added,
+    -- none when the emit lands as its frame is due, which is where the editor's
+    -- button and keybind land. such a frame ended the animator's driver before
+    -- its first write, so most emits from the editor played nothing
+    test("an animator emitted as its frame is due plays its lane", function()
+      harness.realTime(function(at: (seconds: number) -> ())
+        registry.clear()
+        registry.configure({ query = harness.query })
+        registry.register(animator :: any)
+        harness.reset()
+
+        const part = harness.make("Part") :: any
+        const held = harness.make("RayValue", part)
+
+        part.Transparency = 0.5
+        held:AddTag(utility.PROPERTY_ANIMATOR_TAG)
+        held:SetAttribute("Property", "Transparency")
+
+        framed(held, "property", "Transparency", {
+          { kind = "tween", chain = false, duration = 1, start = value.lit(1), finish = value.lit(0) },
+        })
+
+        harness.render(0.25)
+        at(0.25)
+        emit(held)
+        harness.render(0.25)
+
+        expect(part.Transparency).toBe(1)
+
+        at(0.5)
+        harness.render(0.25)
+
+        expect(near(part.Transparency, 0.75)).toBe(true)
+      end)
+    end)
+
+    test("an animator holds its value through a pause and plays on after it", function()
+      registry.clear()
+      registry.configure({ query = harness.query })
+      registry.register(animator :: any)
+      harness.reset()
+
+      const part = harness.make("Part") :: any
+      const held = harness.make("RayValue", part)
+
+      held:AddTag(utility.PROPERTY_ANIMATOR_TAG)
+      held:SetAttribute("Property", "Transparency")
+
+      framed(held, "property", "Transparency", {
+        { kind = "tween", chain = false, duration = 1, start = value.lit(0), finish = value.lit(1) },
+      })
+
+      emit(held)
+      harness.render(0.25)
+      clock.setGlobalPaused(true)
+      harness.render(0.25)
+      harness.render(0.25)
+
+      -- read before the clock goes back, so a failed check never leaves every
+      -- later spec on a paused clock
+      const paused = part.Transparency
+
+      clock.setGlobalPaused(false)
+
+      expect(near(paused, 0.25)).toBe(true)
+
+      harness.render(0.25)
+
+      expect(near(part.Transparency, 0.5)).toBe(true)
     end)
 
     test("one naming no start whose end is not of its target's type does not throw", function()
