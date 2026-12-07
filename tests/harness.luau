@@ -478,6 +478,15 @@ function harness.row(from: number, to: number?, duration: number?)
   }
 end
 
+-- Luau reads a library member such as `Random.new` as a constant fixed when a
+-- module loads, until any code reads the globals through getfenv, which turns
+-- that off for the whole process. a spec that stands such a member in calls
+-- this as it loads, or its stand-in is seen only when an earlier spec happened
+-- to call getfenv
+function harness.liveGlobals()
+  const _ = getfenv()
+end
+
 -- stand-in for EncodingService's base64. hex is enough to prove the framing
 -- round-trips without reimplementing base64 in a test, and it lives here rather
 -- than in the one spec that first needed it because modifier_frame.configure is

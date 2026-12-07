@@ -43,6 +43,9 @@ const CFrame = harness.datatypes.CFrame
 const Vector3 = harness.datatypes.Vector3
 const NumberRange = harness.datatypes.NumberRange
 
+frame.configure(harness.fakeEncoding, harness.fakeCompression)
+harness.liveGlobals()
+
 const EPSILON = 1e-4
 const LOOSE = 1e-3
 const FRAME = 1 / 60
