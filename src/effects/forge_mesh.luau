@@ -338,7 +338,7 @@ forge_mesh.attributes = {
   Shape = knob("Box")
     :options({ "Box", "Cylinder", "Disc", "Sphere" })
     :label("Shape")
-    :hint("Volume shape the pieces spawn in."),
+    :hint("Volume shape the pieces spawn in, laid in the part the mesh is in and sized by that part."),
   ShapeFace = knob("Outward")
     :options({ "InAndOut", "Inward", "Outward" })
     :label("Face")

@@ -265,7 +265,7 @@ harness.suite(function()
 
       expect(found).toEqual({
         "Emit: EmitDelay,EmitDuration,Count,Enabled,Continuous,Rate",
-        "Path: Target,EndPoint,Length,Spread,Reach,Jagged,Detail,[edit_path]",
+        "Path: Target,EndPoint,Length,Spread,Reach,Jagged,Detail,[edit_path],[toggle_paths]",
         "Shape: Shape,EmissionDirection,ShapeStyle,ShapePartial,ShapeFace",
         "Offset: StartOffset,EndOffset",
         "Motion: Motion,Jitter,FlowSpeed",

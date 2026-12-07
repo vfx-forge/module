@@ -101,6 +101,7 @@ rows.layout = {
       "Jagged",
       "Detail",
       { action = "edit_path", label = "Edit Curve" },
+      { action = "toggle_paths", label = "Show Paths" },
     },
   },
   { title = "Shape", entries = { "Shape", "EmissionDirection", "ShapeStyle", "ShapePartial", "ShapeFace" } },
@@ -174,7 +175,7 @@ rows.attributes = {
     :label("Reach")
     :hint("How far below the attachment a surface is looked for. Nothing found, the bolt ends in the air."),
   Shape = knob("None"):options({ "None", "Box", "Cylinder", "Disc", "Sphere" }):label("Shape"):hint(
-    "Where each bolt starts. None starts every bolt at the lightning. Any other shape, laid in the part the lightning is in and sized to it, starts each bolt somewhere in it, anew on every strike. On End and Ground the ends stay where the Target puts them; on Direction each bolt shoots out of its start the way Face says."
+    "Where each bolt starts. None starts every bolt at the lightning. Any other shape is laid in the part the lightning is in and sized by that part, so resizing the part resizes the shape; it starts each bolt somewhere in it, anew on every strike. On End and Ground the ends stay where the Target puts them; on Direction each bolt shoots out of its start the way Face says."
   ),
   EmissionDirection = knob("Top")
     :options({ "Back", "Bottom", "Front", "Left", "Right", "Top" })
