@@ -64,6 +64,16 @@ jobs:
       - name: Convert aliases to directory
         run: rojo-build-noalias --convert-to ./.build
 
+      # wally renames the project name in every default.project.json it packs,
+      # nested ones too. 3.4.0 went to wally with pkg/Z's project renamed to
+      # forge-vfx: the instance was built under that name, the require of
+      # pkg/Z found nothing, and every effect with modifiers played without
+      # them. The .rbxm, built before wally touched the files, was right. With
+      # the nested project replaced by the folder it points at, the .rbxm and
+      # the wally package build the same tree
+      - name: Flatten nested projects
+        run: python3 .github/scripts/flatten_nested_projects.py ./.build/src
+
       - name: Build project
         run: |
           CURRENT_TAG="${GITHUB_REF#refs/tags/}"
