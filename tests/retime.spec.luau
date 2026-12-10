@@ -429,6 +429,44 @@ harness.suite(function()
       expect(obj.Size.Keypoints[2].Value).toBe(4)
     end)
 
+    test("a lengths only resize scales sizes and leaves what is measured per time", function()
+      stub()
+
+      local obj = Instance.new("Part")
+      obj:SetAttribute("Reach", 4)
+      obj:SetAttribute("Dash", 5)
+      obj:SetAttribute("Mass", 8)
+      obj:SetAttribute("Old_Far", Vector3.new(1, 1, 1))
+
+      resize.apply(obj, 2, nil, true)
+
+      expect(obj:GetAttribute("Reach")).toBe(8)
+      expect(obj:GetAttribute("Old_Far") == Vector3.new(2, 2, 2)).toBe(true)
+      expect(obj:GetAttribute("Dash")).toBe(5)
+      expect(obj:GetAttribute("Mass")).toBe(8)
+
+      registry.clear()
+      registry.configure({ query = harness.query })
+
+      local emitter = Instance.new("ParticleEmitter")
+      emitter.Size = NumberSequence.new(1)
+      emitter.Speed = NumberRange.new(4, 8)
+      emitter.Acceleration = Vector3.new(0, -10, 0)
+
+      resize.apply(emitter, 2, nil, true)
+
+      expect(emitter.Size.Keypoints[1].Value).toBe(2)
+      expect(emitter.Speed.Min).toBe(4)
+      expect(emitter.Speed.Max).toBe(8)
+      expect(emitter.Acceleration == Vector3.new(0, -10, 0)).toBe(true)
+
+      resize.apply(emitter, 2)
+
+      expect(emitter.Size.Keypoints[1].Value).toBe(4)
+      expect(emitter.Speed.Max).toBe(16)
+      expect(emitter.Acceleration == Vector3.new(0, -20, 0)).toBe(true)
+    end)
+
     -- the window wrote the property and left its lanes: the row kept showing
     -- the old start and end, and editing its curve wrote the old size back
     test("an engine property's lanes scale with it, a sequence end's drawn curve too", function()

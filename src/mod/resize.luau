@@ -12,9 +12,19 @@ local value_curve = require("@mod/value_curve")
 local resize = {}
 
 -- a length scales, and so does anything measured in lengths per time; a
--- gravity mass by the cube, so its orbits keep their period at the new size
-local function factorOf(unit: string, factor: number): number?
-  if unit == "studs" or unit == "studsPerSecond" or unit == "studsPerSecondSquared" then
+-- gravity mass by the cube, so its orbits keep their period at the new size.
+-- `lengthsOnly` leaves everything measured per time as it is, for a resize
+-- that keeps how fast things move
+local function factorOf(unit: string, factor: number, lengthsOnly: boolean?): number?
+  if unit == "studs" then
+    return factor
+  end
+
+  if lengthsOnly then
+    return nil
+  end
+
+  if unit == "studsPerSecond" or unit == "studsPerSecondSquared" then
     return factor
   end
 
@@ -309,16 +319,22 @@ local function scaleShape(obj: any, module: registry.Module, factor: number, pas
 end
 
 -- `pass` gathers the attachments a beam or trail spreads, for resize.finish to
--- move once; without one they move at once, which is right for one instance
-function resize.apply(obj: Instance, factor: number, pass: Pass?)
+-- move once; without one they move at once, which is right for one instance.
+-- `lengthsOnly` scales sizes and distances and leaves speeds, accelerations
+-- and gravity masses where they were
+function resize.apply(obj: Instance, factor: number, pass: Pass?, lengthsOnly: boolean?)
   local module = registry.of(obj)
+
+  const function scaleOf(unit: string, f: number): number?
+    return factorOf(unit, f, lengthsOnly)
+  end
 
   if module ~= nil then
     local ratios = resize.RATIOS[module.id] or {}
     local kept = resize.KEPT[module.id] or {}
 
     const function unitFactor(unit: string, f: number, name: string): number?
-      return if kept[name] then nil else factorOf(unit, f)
+      return if kept[name] then nil else scaleOf(unit, f)
     end
 
     retime.walk(obj, module, factor, unitFactor, nil, function(source, name, key, f)
@@ -376,7 +392,7 @@ function resize.apply(obj: Instance, factor: number, pass: Pass?)
     scaleShape(obj, module, factor, pass)
 
     if module.id == "animator" then
-      retime.scaleAnimator(obj, factor, resize.PROPERTY_UNITS, factorOf)
+      retime.scaleAnimator(obj, factor, resize.PROPERTY_UNITS, scaleOf)
     end
   end
 
@@ -391,7 +407,7 @@ function resize.apply(obj: Instance, factor: number, pass: Pass?)
     end
 
     for name, unit in units do
-      local f = factorOf(unit, factor)
+      local f = scaleOf(unit, factor)
 
       if f ~= nil then
         scaleProperty(obj, name, f)
