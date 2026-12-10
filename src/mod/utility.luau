@@ -221,6 +221,17 @@ function utility.speedFrom(scope: lifetime.effect, constant: boolean?, row: any)
   lifetime.speed(scope, row)
 end
 
+-- a window opens once its emit's EmitDelay is out, so a tick of it sits out
+-- none: waited again there, every piece of a delayed window came a second
+-- delay late. a passive loop's tick and a plain emit wait their own
+function utility.delayFrom(scope: lifetime.effect, constant: boolean?, seconds: number)
+  if constant and not scope.emit.constant then
+    return
+  end
+
+  lifetime.wait(scope, seconds)
+end
+
 -- the module-level scopes (api.scope, texture preloads) are plain tables;
 -- every emit and effect is a lifetime record now
 function utility.cleanupScope(scope: { [any]: any }, syncFunctions: boolean?)

@@ -272,7 +272,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     return
   end
 
-  lifetime.wait(scope, attrs.EmitDelay)
+  utility.delayFrom(scope, ctx.constant, attrs.EmitDelay)
 
   if attrs.EmitDuration > 0 and not ctx.constant then
     enabled_effects.window(ctx, lightning, attrs.EmitDuration, attrs.Speed)

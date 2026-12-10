@@ -1748,7 +1748,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     enabled_effects.switch(template, false)
   end
 
-  lifetime.wait(scope, attrs.EmitDelay)
+  utility.delayFrom(scope, ctx.constant, attrs.EmitDelay)
 
   if attrs.EmitDuration > 0 and not ctx.constant then
     enabled_effects.window(ctx, forge_mesh, attrs.EmitDuration, attrs.TimeScale)

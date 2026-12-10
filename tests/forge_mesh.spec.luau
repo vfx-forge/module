@@ -6653,6 +6653,34 @@ harness.suite(function()
         end)
       end)
     end)
+
+    test("a delayed EmitDuration window spawns its first piece as the delay ends, having waited it once", function()
+      staged(function()
+        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+        const part = template(parent, {
+          EmitDelay = 0.5,
+          EmitDuration = 1,
+          Rate = 20,
+          Lifetime = NumberRange.new(1, 1),
+          Speed = STILL,
+        })
+
+        const env = effects.emit(0, part)
+        local first
+
+        for i = 1, 90 do
+          frames(1)
+
+          if forge_mesh.pieces.live > 0 then
+            first = i
+            break
+          end
+        end
+
+        expect(first ~= nil and first >= 30 and first <= 32).toBe(true)
+        env:Clear()
+      end)
+    end)
   end)
 
   harness.describe("the live piece cap", function()

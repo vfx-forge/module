@@ -213,7 +213,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     enabled_effects.switch(ref, false)
   end
 
-  lifetime.wait(scope, attrs.EmitDelay)
+  utility.delayFrom(scope, ctx.constant, attrs.EmitDelay)
 
   if windowed then
     enabled_effects.window(ctx, mesh, attrs.EmitDuration, attrs.Speed)

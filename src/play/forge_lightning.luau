@@ -5,6 +5,7 @@ const curve = require("@mod/curve")
 const curves = require("@mod/curves")
 const logger = require("@mod/logger")
 const reader = require("@mod/reader")
+const utility = require("@mod/utility")
 const lifetime = require("@mod/lifetime")
 
 const enabled_effects = require("@srv/enabled_effects")
@@ -386,7 +387,7 @@ function play.emit(ctx: any, attrs: any)
   end
 
   if attrs.EmitDelay > 0 then
-    lifetime.wait(scope, attrs.EmitDelay)
+    utility.delayFrom(scope, ctx.constant, attrs.EmitDelay)
   end
 
   if attrs.EmitDuration > 0 and not ctx.constant and not continuous then
