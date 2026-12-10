@@ -890,6 +890,49 @@ harness.suite(function()
       expect(byInstance[inner]).toBe(nil)
     end)
 
+    test("what a lightning's folders hold is the lightning's to play, and an emit above it plays none of it", function()
+      registry.clear()
+      registry.configure({ query = harness.query })
+      registry.register(stub("particle", { classifier = "ParticleEmitter" }))
+      registry.register(
+        stub("mesh", { classifier = "Model:has(> BasePart#Start):has(> BasePart#End)", components = "Instance" })
+      )
+      registry.register(stub("forge_lightning", {
+        classifier = "Attachment.ForgeLightning",
+        components = require("@vfx/forge_lightning").components,
+      }))
+      harness.reset()
+
+      local part = harness.make("Part")
+      local lightning = harness.make("Attachment", part)
+      lightning:AddTag("ForgeLightning")
+
+      local impact = harness.make("Folder", lightning)
+      impact.Name = "EmitOnImpact"
+
+      local ball = harness.make("Model", impact)
+      harness.make("Part", ball).Name = "Start"
+      harness.make("Part", ball).Name = "End"
+      harness.make("ParticleEmitter", impact)
+
+      local bolt = harness.make("Folder", lightning)
+      bolt.Name = "Bolt"
+      harness.make("ParticleEmitter", bolt)
+
+      local loose = harness.make("ParticleEmitter", lightning)
+
+      local above = registry.scan(part, registry.of(part))
+
+      expect(#above).toBe(2)
+      expect(above[1].instance).toBe(lightning)
+      expect(above[2].instance).toBe(loose)
+
+      local own = registry.scan(lightning, registry.of(lightning))
+
+      expect(#own).toBe(1)
+      expect(own[1].instance).toBe(loose)
+    end)
+
     test("of answers a class-only classifier with IsA alone", function()
       registry.clear()
       registry.configure({ query = harness.query })

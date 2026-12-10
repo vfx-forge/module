@@ -27,6 +27,14 @@ const function emit(scope: lifetime.effect, children: lifetime.join, host: Attac
   scope.effects.emitInstance(host, scope.depth + 1, scope, children)
 end
 
+-- a model or a part keeps its own place in the world whatever it is parented to, so a mesh effect in a folder played
+-- where it was authored and not where the host stood. an emitter or anything else under the host follows it already
+const function place(copy: Instance, cframe: CFrame)
+  if copy:IsA("PVInstance") then
+    copy:PivotTo(cframe)
+  end
+end
+
 function nested.host(
   scope: lifetime.effect,
   children: lifetime.join,
@@ -52,6 +60,7 @@ function nested.host(
 
     if copy then
       guard.disarm(copy)
+      place(copy, cframe)
       copy.Parent = host
     end
   end
@@ -64,6 +73,11 @@ end
 
 function nested.again(scope: lifetime.effect, children: lifetime.join, host: Attachment, cframe: CFrame)
   host.WorldCFrame = cframe
+
+  for _, copy in host:GetChildren() do
+    place(copy, cframe)
+  end
+
   emit(scope, children, host)
 end
 

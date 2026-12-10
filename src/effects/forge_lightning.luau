@@ -9,8 +9,24 @@ const forge_lightning = {}
 forge_lightning.id = "forge_lightning"
 forge_lightning.display = { name = "Lightning", icon = "lightning", category = "paths" }
 forge_lightning.classifier = "Attachment.ForgeLightning"
-forge_lightning.components =
-  "> #End, > #EmitOnStart, > #EmitOnImpact, > #EmitAtTip, > #Bolt, > #EmitAlong, > #EmitOnFinish"
+
+-- the folders and everything in them: what a folder holds plays when the lightning plays it, off a copy. claiming
+-- the folders alone left their contents to the emit that started the lightning, which played each one a second
+-- time where it was authored
+const FOLDERS = { "EmitOnStart", "EmitOnImpact", "EmitAtTip", "Bolt", "EmitAlong", "EmitOnFinish" }
+
+const function claimed(): string
+  const parts = { "> #End" }
+
+  for _, name in FOLDERS do
+    table.insert(parts, `> #{name}`)
+    table.insert(parts, `> #{name} >> Instance`)
+  end
+
+  return table.concat(parts, ", ")
+end
+
+forge_lightning.components = claimed()
 forge_lightning.constant = true
 forge_lightning.layout = rows.layout
 forge_lightning.attributes = rows.attributes
