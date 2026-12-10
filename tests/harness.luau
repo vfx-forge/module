@@ -712,8 +712,13 @@ madeSoFar = function()
   return pool
 end
 
+-- what harness.destroy took out of the place. found by comparing, since the
+-- wrapper a walk hands back is not the one a spec holds
+local destroyed: { Instance } = {}
+
 function harness.reset()
   table.clear(pool)
+  table.clear(destroyed)
 end
 
 function harness.make(class: string, parent: Instance?): Instance
@@ -739,6 +744,32 @@ function harness.clone(inst: Instance): Instance
   end
 
   return copy
+end
+
+-- the engine's Destroy as a write sees it: the instance and everything under
+-- it out of the place, each without a parent, and every one still taking a
+-- write, which lune's own Destroy refuses
+function harness.destroy(inst: Instance)
+  for _, desc in inst:GetDescendants() do
+    desc.Parent = nil
+    table.insert(destroyed, desc)
+  end
+
+  inst.Parent = nil
+  table.insert(destroyed, inst)
+end
+
+-- whether an instance is still in the place, which is every one a spec made
+-- but those harness.destroy took out: what a spec stands in for
+-- IsDescendantOf(game) with, as nothing here is the DataModel
+function harness.alive(inst: Instance): boolean
+  for _, gone in destroyed do
+    if gone == inst then
+      return false
+    end
+  end
+
+  return true
 end
 
 type Compound = {

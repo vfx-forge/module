@@ -44,6 +44,11 @@ export type emit = {
   -- what counts this emit out of each join it was included in, once it is done
   joins: { () -> () }?,
 
+  -- what ends each looped lane playing in it, and whether the piece it plays
+  -- on has cut them, after which a lane starting in it plays once
+  loops: { () -> () }?,
+  cut: boolean?,
+
   sealed: boolean,
   done: boolean,
 
@@ -99,6 +104,9 @@ export type join = {
   count: number,
   waiter: thread?,
   waiters: { thread }?,
+
+  -- the child emits counted in, whose loops a cut ends
+  emits: { emit }?,
 }
 
 -- one property or attribute on one instance that some effect writes but did
@@ -1396,6 +1404,14 @@ function lifetime.include(join: join, emit: emit)
     emit.joins = { done }
   end
 
+  local emits = join.emits
+
+  if emits then
+    table.insert(emits, emit)
+  else
+    join.emits = { emit }
+  end
+
   -- filed after whatever the emit runs on, so an effect that ends early clears
   -- the emit before it lets go of the parts and kept copies under it
   lifetime.hold(join.fx, function()
@@ -1403,6 +1419,49 @@ function lifetime.include(join: join, emit: emit)
       lifetime.clear(emit)
     end
   end)
+end
+
+-- files what ends a looped lane of the effect with its emit, where a cut
+-- finds it
+function lifetime.loop(fx: effect, stop: () -> ())
+  local emit = fx.emit
+  local loops = emit.loops
+
+  if loops then
+    table.insert(loops, stop)
+  else
+    emit.loops = { stop }
+  end
+end
+
+-- ends every looped lane playing among an effect's own children, the emits
+-- counted into the join that play with it, and has one that starts in them
+-- later play once. a piece calls it when its own life is over, before it waits
+-- for them, so a loop never keeps the piece up past it. what the piece emits
+-- as it ends is no child of its own, and loops on
+function lifetime.cut(join: join)
+  local emits = join.emits
+
+  if emits == nil then
+    return
+  end
+
+  for _, emit in emits do
+    if emit.host == nil or emit.done then
+      continue
+    end
+
+    local loops = emit.loops
+
+    emit.cut = true
+    emit.loops = nil
+
+    if loops ~= nil then
+      for _, stop in loops do
+        stop()
+      end
+    end
+  end
 end
 
 -- a piece on a thread of its own, held by the effect so a clear closes it, and

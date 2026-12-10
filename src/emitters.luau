@@ -159,6 +159,15 @@ export type DriveOpts = {
   -- how long the driver waits before its first value: the EmitDelay of the
   -- effect whose emit it starts with, which only begins once that delay is out
   delay: number?,
+
+  -- how many times the start lane plays, one after another, answered for the
+  -- seconds one play of it takes. a queue alone then runs that many times as
+  -- long; a whole row keeps its span, and its other lanes their places in it
+  cycles: ((cycle: number) -> number)?,
+
+  -- asked as each cycle of a looped lane ends, and false ends the driver
+  -- there: a write to a destroyed target still lands, so nothing else would
+  alive: (() -> boolean)?,
 }
 
 -- an effect gives its pool takes back among its cleanups and a plain holder
@@ -219,7 +228,12 @@ local function drive(
     start = nil
   end
 
+  const cycle = if track ~= nil then track.reach("start") else timing_common.duration(span)
+  const cycles = if opts ~= nil and opts.cycles ~= nil then opts.cycles(cycle) else 1
+  const looped = cycle * cycles
+
   local took = if opts ~= nil then opts.took else nil
+  local alive = if opts ~= nil and cycles > 1 then opts.alive else nil
   local speedAt, speedUntil, lead = nil, nil, 0
 
   if rolls ~= nil then
@@ -252,10 +266,11 @@ local function drive(
     -- the target back too
     local writer = lifetime.write(driver, target, source, name, rule, start)
 
-    local length = timing_common.duration(span)
+    local length = if track == nil and cycles > 1 then looped else timing_common.duration(span)
     local ended = lifetime.join(driver)
     local counted = lifetime.add(ended)
     local elapsed = 0
+    local turns = 0
     local ticking
 
     -- false once the target has refused too many writes to go on
@@ -276,6 +291,17 @@ local function drive(
       end
 
       return true
+    end
+
+    -- where the lane stands `at` seconds in: a looped one starts again every
+    -- cycle, and past its last a lone queue holds its end while a whole row
+    -- plays on in its own time
+    local function played(at: number): number
+      if at < looped then
+        return at % cycle
+      end
+
+      return if track ~= nil then at else cycle
     end
 
     -- how far the ramp's own clock moves this frame, nil once it is over
@@ -343,7 +369,16 @@ local function drive(
 
       elapsed = math.clamp(elapsed + moved, 0, math.max(length, 0.001))
 
-      if not write(sample(elapsed)) then
+      if alive ~= nil and elapsed // cycle ~= turns then
+        turns = elapsed // cycle
+
+        if not alive() then
+          stop()
+          return
+        end
+      end
+
+      if not write(sample(if cycles > 1 then played(elapsed) else elapsed)) then
         stop()
         return
       end

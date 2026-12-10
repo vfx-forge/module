@@ -4,6 +4,8 @@ local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local emitters = require("@root/emitters")
 
+local timing_common = require("@mod/common/timing")
+
 type Run = { stop: (() -> ())?, before: Run?, ended: boolean? }
 
 -- the run each target's property is under, newest emit first: a new run takes
@@ -71,6 +73,14 @@ local function lanesOf(ref: Instance, scope: any, attrs: any): ({ any }?, { any 
   return playable(lanes.start), finish, if span ~= nil then math.max(span - attrs.EmitDelay, 0) else nil
 end
 
+-- the seconds a looped start lane with no end lane has to play in: what its
+-- host's span leaves after the delay, and none without a host
+local function roomOf(ref: Instance, scope: any, attrs: any): number?
+  local span = if scope ~= nil then emitters.hostSpan(scope, hostOf(ref)) else nil
+
+  return if span ~= nil then math.max(span - attrs.EmitDelay, 0) else nil
+end
+
 -- a run that holds nothing any more hands the property back to the newest
 -- run under it still playing
 local function letGo(target: Instance, runs: { [string]: Run }, name: string, handle: Run)
@@ -93,12 +103,23 @@ end
 
 local play = {}
 
+-- the engine call, held here so a spec can stand in for it under lune
+play.engine = {
+  alive = function(inst: Instance): boolean
+    return inst:IsDescendantOf(game)
+  end,
+}
+
 function play.duration(ctx: reader.Ctx, attrs: any)
   local start, finish, span = lanesOf(ctx.ref, ctx.scope, attrs)
   local reach = if start ~= nil then mods.span(start, 1) else 0
 
+  -- beside an end lane the cycles are held to the span, which they never
+  -- lengthen
   if finish ~= nil and span ~= nil then
     reach = math.max(reach, span)
+  elseif attrs.Loop then
+    reach *= timing_common.repeats(reach, attrs.LoopCount, roomOf(ctx.ref, ctx.scope, attrs))
   end
 
   return attrs.EmitDelay + reach
@@ -138,6 +159,30 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     )
   end
 
+  -- a looped start lane plays its count of cycles, or with none as many as
+  -- fit in its host's span, and beside an end lane never past where that
+  -- lane begins. among the children of a piece whose own life is over it
+  -- plays once, as one that does not loop
+  local cycles, alive = nil, nil
+  local repeating = false
+
+  if attrs.Loop and not scope.emit.cut then
+    local room = if track ~= nil then math.max(track.span - track.reach("end"), 0) else roomOf(ref, scope, attrs)
+    local capped = track ~= nil
+
+    cycles = function(cycle: number): number
+      local count = timing_common.repeats(cycle, attrs.LoopCount, room, capped)
+
+      repeating = count > 1
+
+      return count
+    end
+
+    alive = function()
+      return play.engine.alive(target)
+    end
+  end
+
   local runs = RUNS[target]
 
   if runs == nil then
@@ -154,6 +199,8 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   emitters.drive(target, "property", name, start or {}, scope, 1, {
     rule = if attrs.ResetOnFinish then nil else "keep",
     track = track,
+    cycles = cycles,
+    alive = alive,
 
     -- the runs before this one end only once this one holds the property, so
     -- the target never goes back for a frame in between
@@ -181,6 +228,15 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   -- to the one before it
   if handle.stop == nil then
     letGo(target, runs, name, handle)
+
+    return
+  end
+
+  -- a loop among a piece's children lasts no longer than the piece, which
+  -- cuts it as its own life ends. beside an end lane the cycles fit a span
+  -- already, and the row plays whole
+  if repeating and track == nil and scope.emit.host ~= nil then
+    lifetime.loop(scope, handle.stop)
   end
 end
 

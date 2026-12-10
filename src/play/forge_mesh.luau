@@ -1712,6 +1712,10 @@ const function piece(
   end
 
   look.linger()
+
+  -- a looped animator among its children ends with the piece, which waits
+  -- only for what plays once
+  lifetime.cut(children)
   lifetime.awaitJoin(children)
 
   -- a piece that ends ahead of its emit leaves the world at once, out of

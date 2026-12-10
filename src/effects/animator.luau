@@ -3,6 +3,14 @@ local lazy = require("@mod/lazy")
 local mods = require("@mod/mods")
 local utility = require("@mod/utility")
 
+local timing_common = require("@mod/common/timing")
+
+const MAX_LOOPS = 1000
+
+const function noLoop(_, attrs: any)
+  return not attrs.Loop
+end
+
 local animator = {}
 
 const play = lazy.unit("animator", function()
@@ -20,13 +28,17 @@ animator.attributes = {
   ResetOnFinish = knob(true)
     :label("ResetOnFinish")
     :hint("Whether the property goes back to what it was once the animation ends."),
+  Loop = knob(false):label("Loop"):hint("Play the animation again each time it ends."),
+  LoopCount = knob(0):min(0):max(MAX_LOOPS):hidden(noLoop):label("LoopCount"):hint(
+    `Times the animation plays, {MAX_LOOPS} at most, or 0 for as many as fit before the effect it sits under ends.`
+  ),
 }
 
 animator.properties = {}
 
 animator.layout = {
   { title = "Emit", entries = { "EmitDelay" } },
-  { title = "Animation", entries = { "Target", "Property", "ResetOnFinish" } },
+  { title = "Animation", entries = { "Target", "Property", "ResetOnFinish", "Loop", "LoopCount" } },
 }
 
 -- read with no emit (a card, the emit window), there is no host to place an
@@ -44,7 +56,14 @@ function animator.duration(ctx: any, attrs: any)
     return attrs.EmitDelay
   end
 
-  return attrs.EmitDelay + mods.span(start, 1)
+  local reach = mods.span(start, 1)
+
+  -- no host says how many fit, so only a count repeats
+  if attrs.Loop then
+    reach *= timing_common.repeats(reach, attrs.LoopCount)
+  end
+
+  return attrs.EmitDelay + reach
 end
 
 function animator.emit(ctx: any, attrs: any)

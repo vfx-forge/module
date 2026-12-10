@@ -35,7 +35,9 @@ const path_curve = require("@mod/common/path_curve")
 const collision_common = require("@mod/common/collision")
 const parent_turn = require("@mod/common/parent_turn")
 
+const animator = require("@vfx/animator")
 const forge_mesh = require("@vfx/forge_mesh")
+const animator_play = require("@root/play/animator") :: any
 
 const Bezier = require("@obj/Bezier")
 
@@ -1187,6 +1189,62 @@ harness.suite(function()
         end
 
         env:Clear()
+      end)
+    end)
+
+    test("a looped animator among a piece's children ends with the piece", function()
+      staged(function(fake)
+        const alive = animator_play.engine.alive
+
+        animator_play.engine.alive = harness.alive
+        registry.register(animator :: any)
+
+        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
+        const part = template(parent, { Speed = STILL, Lifetime = NumberRange.new(1, 1), DestroyDelay = 0 })
+        const held = harness.make("RayValue", part)
+
+        held:AddTag(utility.PROPERTY_ANIMATOR_TAG)
+        held:SetAttribute("Property", "Transparency")
+        held:SetAttribute("Loop", true)
+        held:SetAttribute("LoopCount", 40)
+
+        -- a quarter second a cycle, so the count asks for ten seconds
+        held:SetAttribute(
+          mods.attrName("property", "Transparency"),
+          frame.frame(codec.encode({
+            lanes = {
+              start = {
+                { kind = "tween", chain = false, duration = 0.25, start = value.lit(0), finish = value.lit(1) },
+              },
+            },
+          }))
+        )
+
+        effects.emit(0, part)
+
+        const piece = pieces(fake)[1]
+
+        frames(50)
+
+        const looped = piece.Transparency
+
+        frames(5)
+
+        const ok, err = pcall(function()
+          expect(near1(looped, 1 / 3)).toBe(true)
+          expect(gone(piece)).toBe(false)
+
+          frames(8)
+
+          expect(gone(piece)).toBe(true)
+          expect(forge_mesh.pieces.live).toBe(0)
+        end)
+
+        animator_play.engine.alive = alive
+
+        if not ok then
+          error(err, 0)
+        end
       end)
     end)
 
