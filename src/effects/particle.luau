@@ -21,7 +21,12 @@ local function rows()
       :ranged()
       :label("Delay")
       :hint("Seconds before the effect starts emitting."),
-    EmitDuration = knob(0):min(0):unit("seconds"):label("Duration"):hint("Duration of the emit cycle in seconds."),
+    EmitDuration = knob(0)
+      :min(0)
+      :unit("seconds")
+      :ranged()
+      :label("Duration")
+      :hint("Duration of the emit cycle in seconds."),
   }
 
   -- the emitter's own property: a stored attribute of the same name shadows

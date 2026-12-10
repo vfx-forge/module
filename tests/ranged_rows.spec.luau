@@ -226,6 +226,52 @@ harness.suite(function()
       expect(count).toBe(24)
     end)
 
+    test("a particle's emit window is ranged, and its length counts the window it drew", function()
+      for _, id in { "particle", "particle_2d" } do
+        const m = require(`@vfx/{id}`) :: any
+        const obj = Instance.new("ParticleEmitter")
+
+        obj.Lifetime = NumberRange.new(1, 2)
+        obj:SetAttribute("EmitDuration", 0.5)
+
+        expect(m.attributes.EmitDuration.isRanged).toBe(true)
+
+        -- a window stored before the row took a range is one number, and
+        -- every emit still plays it
+        for _ = 1, 8 do
+          const ctx = { ref = obj, obj = obj, effect = m, scope = {} }
+          const attrs = reader.resolve(m, ctx)
+
+          expect(attrs.EmitDuration).toBe(0.5)
+          expect(m.duration(ctx, attrs, {})).toBe(2.5)
+        end
+
+        obj:SetAttribute(knob.maxOf("EmitDuration"), 1.5)
+
+        const seen: { [number]: boolean } = {}
+        local kinds = 0
+
+        for _ = 1, 16 do
+          const ctx = { ref = obj, obj = obj, effect = m, scope = {} }
+          const attrs = reader.resolve(m, ctx)
+          const window = attrs.EmitDuration
+
+          expect(window >= 0.5 and window <= 1.5).toBe(true)
+          expect(m.duration(ctx, attrs, {})).toBe(window + 2)
+
+          if not seen[window] then
+            seen[window] = true
+            kinds += 1
+          end
+        end
+
+        expect(kinds > 1).toBe(true)
+
+        -- a card's read, with no emit behind it, shows the shortest
+        expect(reader.resolve(m, { ref = obj, obj = obj, effect = m }).EmitDuration).toBe(0.5)
+      end
+    end)
+
     test("the lightning's delay is ranged, and its length counts the delay it drew", function()
       const lightning = require("@vfx/forge_lightning") :: any
       const obj = Instance.new("Attachment")
