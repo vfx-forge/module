@@ -1245,5 +1245,34 @@ harness.suite(function()
       expect(track.at(3) > 0).toBe(true)
       expect(near(track.at(5), 1)).toBe(true)
     end)
+
+    -- the instance holds the range itself, where the row's lanes sample numbers:
+    -- a lane chaining from where the row stands used to read the range off the
+    -- instance as it was built and throw, which ended the whole emit
+    test("a lane chaining on a range row whose range is stored runs from a number inside it", function()
+      for _, lane in { "start", "end" } do
+        for _, finish in { NumberRange.new(0, 0), 0 } do
+          local obj = Instance.new("Part")
+
+          obj:SetAttribute("Speed", NumberRange.new(5, 6))
+          framedLanes(obj, "attribute", "Speed", {
+            [lane] = { { kind = "tween", chain = true, duration = 1, finish = value.lit(finish) } },
+          })
+
+          local m = module({ Speed = knob(NumberRange.new(5, 5)):mod() }, nil, function()
+            return 4
+          end)
+
+          local track = reader.resolve(m, ctxFor(obj)).Speed
+          local from = if lane == "end" then 3 else 0
+          local drawn = track.at(from)
+
+          expect(typeof(drawn)).toBe("number")
+          expect(drawn >= 5 and drawn <= 6).toBe(true)
+          expect(near(track.at(from + 0.5), drawn / 2)).toBe(true)
+          expect(near(track.at(from + 1), 0)).toBe(true)
+        end
+      end
+    end)
   end)
 end)

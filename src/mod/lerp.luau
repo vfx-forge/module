@@ -290,19 +290,42 @@ end
 
 -- dispatches on the type of `a` to the matching lerp above, a table on the
 -- kind it is, falling back to lerp.Other for anything with no typed lerp of its
--- own
+-- own. a number against a range is the range whose ends agree, as a number
+-- stored for a range always read: a lane chaining from a range the instance
+-- holds to a number threw here and ended the whole emit. any other pair of two
+-- kinds has no blend and holds at `a`, since a sampler absorbs a bad endpoint
 function lerp.any(a: any, b: any, t: number)
-  local fn = (lerp :: any)[typeof(a)]
+  local kind = typeof(a)
 
-  if fn == nil and type(a) == "table" then
-    fn = (lerp :: any)[knob.kindOf(a)]
+  if kind == "table" then
+    kind = knob.kindOf(a)
   end
 
-  if fn then
+  local fn = (lerp :: any)[kind]
+
+  if fn == nil then
+    return lerp.Other(a, b, t)
+  end
+
+  local other = typeof(b)
+
+  if other == "table" then
+    other = knob.kindOf(b)
+  end
+
+  if other == kind then
     return fn(a, b, t)
   end
 
-  return lerp.Other(a, b, t)
+  if kind == "NumberRange" and other == "number" then
+    return lerp.NumberRange(a, NumberRange.new(b, b), t)
+  end
+
+  if kind == "number" and other == "NumberRange" then
+    return lerp.NumberRange(NumberRange.new(a, a), b, t)
+  end
+
+  return a
 end
 
 return lerp
