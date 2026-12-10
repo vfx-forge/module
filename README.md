@@ -48,6 +48,8 @@ vfx.init()
 vfx.emit(workspace.Effect)
 ```
 
+A custom effect that needs time the engine will not give it on the frame of an emit, such as one that cuts the floor, can be told ahead: `vfx.prepare(workspace.Effect)` takes instances as `emit` does, has every effect under them with a `prepare` make its work ready where the instance stands, and plays nothing. It never yields and is safe to call again; call it once the place of the emit is known. An options table after the instances, as `emit` takes one, is accepted and not read. A sequence prepares its own world clips two seconds ahead.
+
 An emit given a seed (`vfx.emit(workspace.Effect, { seed = 7 })`) takes every random value the module draws from it, so two emits with one seed play alike (a ParticleEmitter's own particles and a custom effect's own draws excepted).
 
 ## Sequences

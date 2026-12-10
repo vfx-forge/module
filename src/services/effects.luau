@@ -43,6 +43,9 @@ effects.budget = 0.008
 
 -- what this frame has spent starting effects, cleared as each frame begins
 local spent = 0
+
+-- whether prepare has said that it was handed something that is no instance
+local warnedPrepare = false
 local reset: scheduler.Handle? = nil
 
 -- a wait so short the next frame that moves ends it, and a paused emit never does
@@ -127,6 +130,7 @@ function effects.deinit()
   end
 
   spent = 0
+  warnedPrepare = false
 
   for emit in table.clone(LIVE) do
     if not emit.done then
@@ -726,6 +730,88 @@ function effects.emit(depth: number, ...: any): types.EmitEnv
   end
 
   return envOf(emit, stamp)
+end
+
+-- every effect under the roots whose module has something to make ready
+-- before it plays (a cut, a bake, a load) handed to its module's prepare, each
+-- on a thread of its own as an emit would start it, so the call never yields.
+-- nothing plays: no modifier runs and no randomizer is drawn. the roots are
+-- scanned as an emit scans them, and only when some registered module
+-- prepares at all, so a call where none does costs a walk of the registry.
+-- the env is an emit's: Clear ends what is still being made ready, and
+-- Finished settles once it all is. an emit's options table may end the
+-- instances, so one argument list serves both calls, and nothing in it is
+-- read: a prepare draws nothing a seed would decide and starts nothing a
+-- budget, a reel or a clock would time. anything else that is no instance is
+-- left out and said once
+function effects.prepare(...: any): types.EmitEnv
+  if not api_ref or not api_ref.setup then
+    logger.error("effects service not initialized")
+    return EMPTY_ENV
+  end
+
+  local count = select("#", ...)
+
+  if count > 0 and type((select(count, ...))) == "table" then
+    count -= 1
+  end
+
+  const roots: { Instance } = {}
+
+  for i = 1, count do
+    const obj = (select(i, ...))
+
+    if typeof(obj) == "Instance" then
+      table.insert(roots, obj)
+    elseif not warnedPrepare then
+      warnedPrepare = true
+      logger.warn(`prepare takes instances and leaves out everything else, here a {typeof(obj)}`)
+    end
+  end
+
+  if not registry.prepares() then
+    return EMPTY_ENV
+  end
+
+  const found: { Job } = {}
+
+  for _, obj in roots do
+    const module = registry.of(obj)
+
+    table.insert(found, { obj = obj, depth = 0, effect = module })
+    collectDescendants(found, obj, 1, registry.scan(obj, module))
+  end
+
+  const jobs: { Job } = {}
+
+  for _, job in found do
+    if job.effect ~= nil and job.effect.prepare ~= nil then
+      table.insert(jobs, job)
+    end
+  end
+
+  if #jobs == 0 then
+    return EMPTY_ENV
+  end
+
+  const emit = lifetime.emit(nil)
+  const shared: reader.Shared = { unc = {}, ref = {}, held = {} }
+
+  for _, job in jobs do
+    const fx = lifetime.effect(emit, job.depth, effects)
+
+    lifetime.run(fx, function(scope)
+      emitters.prepare(job.obj, scope, shared, job.effect :: registry.Module)
+    end)
+  end
+
+  lifetime.seal(emit)
+
+  if not emit.done then
+    LIVE[emit] = true
+  end
+
+  return envOf(emit)
 end
 
 function effects.prepareEmitFolder(obj: Instance, folderName: string, scope: types.scope): Folder?

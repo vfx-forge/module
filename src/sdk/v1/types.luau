@@ -265,6 +265,9 @@ export type Effect = {
   duration: ((sdk: V1, attrs: any, props: any) -> number)?,
   -- plays the effect on ctx.ref
   emit: (sdk: V1, ctx: Ctx, attrs: any, props: any) -> (),
+  -- makes ready what the next emit of ctx.ref would wait for, and shows nothing: a host calls it when the instance
+  -- is about to be emitted where it stands, and may call it again and again
+  prepare: ((sdk: V1, ctx: Ctx, attrs: any, props: any) -> ())?,
   -- called on the old version before a reload drops it
   unload: (() -> ())?,
   -- a new instance the classifier finds, unparented, made by the plugin's adder

@@ -865,4 +865,26 @@ function emitters.dispatch(
   end
 end
 
+-- an instance handed to its module's prepare: its rows read as an emit reads
+-- them, and nothing else, since nothing plays. no randomizer is drawn and no
+-- queue is driven
+function emitters.prepare(obj: any, scope: types.scope, shared: reader.Shared, effect: registry.Module)
+  const ctx: reader.Ctx = {
+    ref = obj,
+    obj = obj,
+    scope = scope,
+    effect = effect,
+    shared = shared,
+  }
+  const ok, attrs, props = utility.try(`failed to read {effect.id} with error: %s`, reader.resolve, effect, ctx)
+
+  if not ok then
+    return
+  end
+
+  scope.span = ctx.duration
+
+  utility.try(`failed to prepare {effect.id} with error: %s`, effect.prepare :: any, ctx, attrs, props)
+end
+
 return emitters

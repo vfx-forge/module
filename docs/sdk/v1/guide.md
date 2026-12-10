@@ -42,7 +42,7 @@ return effect
 - `display.icon` is the glyph the plugin draws for the effect on its tab, in the Built-in Effects list of its settings and in the adder. It is one of three forms. A glyph of the plugin's icon set, written `<style>/<name>`: the style is `regular`, `jelly` or `whiteboard`, and the name is one the plugin's tag editor offers under that tab (its list is the plugin's `tag_glyphs.luau`), as in `regular/fire` or `jelly/star`. A built-in effect's icon name, the `icon` its own `display` gives, as in `lightning` or `particle`. Or an image, written `rbxassetid://` and the asset's number. A name none of these draws, a misspelt one included, is not refused: the effect is drawn as one with no icon, with the plug in the adder and no glyph on its tab.
 - `display.reflect` is `"all"` or a list of property names, as in `{ "Color", "Texture" }`. The panel mirrors those engine properties of the instance the way it does for a built-in: each is edited on the instance itself, with no row, no stored value and nothing read on an emit, and each can carry modifiers that play from the emit. Your own property rows are always mirrored, whether or not `reflect` names them, and each shows once, as that mirrored row: editing it edits the row's value, and a modifier on a row declared with `:mod()` reaches the row rather than playing on its own. Leave `reflect` out to mirror your property rows alone.
 - `classifier` is a selector. Every alternative in it names a class and a tag of its own, as in `BasePart.MyEffect`, so no instance can be yours and another effect's at once. Tag the instances that play it with that tag. An instance carrying it is yours even where a built-in's classifier matches it too, as screen's matches any part with `Enabled` set. A classifier may name a class a built-in plays, as in `ParticleEmitter.MyEffect`: an instance carrying your tag is your effect's alone and the built-in never touches it, so your effect plays it itself (for an emitter, its own `Emit` calls), and modifiers or old tween children a built-in left on it play nothing, save the modifiers on a property it reflects. A classifier that shares a tag with another effect is refused. So is `Instance` or `PVInstance`, which is too broad to tell your instances apart; name a concrete class such as `BasePart`.
-- Optional fields: `components` (a selector for descendants the effect plays itself), `layout` (the panel's rows), `constant` (an Enabled loop may emit it), `params`, `duration`, `unload` and `template` (see Templates).
+- Optional fields: `components` (a selector for descendants the effect plays itself), `layout` (the panel's rows), `constant` (an Enabled loop may emit it), `params`, `duration`, `prepare` (see Preparing ahead of an emit), `unload` and `template` (see Templates).
 - Any other field is refused, so a typo like `clasifier` is caught.
 - The module table, `display`, `layout`, the table `params` answers and its `attributes` and `properties` are read once, when the module loads, and kept as plain copies. Give them no metatable: one on any of them, or on a param's modifier list, is refused. Make every param with `sdk.knob`, and never freeze a knob table yourself. `unload` must be a function of your own, not an engine function such as `print`.
 
@@ -170,13 +170,47 @@ A descendant of `ctx.ref` that you `sdk.emit` must also be matched by `component
 
 Curve and bezier points are a chain: an anchor, its outgoing handle, the next anchor's incoming handle, the next anchor, and so on, 3n + 1 points; two points are a straight line.
 
+## Preparing ahead of an emit
+
+Some effects need work the engine cannot finish on the frame it is asked for: a CSG cut, a baked image, an asset that has to load. `prepare(sdk, ctx, attrs, props)` is where an effect does that work before it plays, when a host says the instance is about to be emitted:
+
+```luau
+function effect.prepare(sdk, ctx, attrs, props)
+  local key = keyOf(ctx.ref, attrs)
+
+  if kept[key] then
+    return
+  end
+
+  kept[key] = cut(sdk, ctx, attrs)
+end
+```
+
+It is optional, and an effect without one is never asked. It is handed what `emit` is: the same `sdk`, a `ctx` for the instance, and the params read as an emit would read them, so every sdk call works in it (`sdk.wait`, `sdk.join` and `sdk.spawn`, `sdk.container`, `sdk.hold`). It runs on a thread of its own and may yield; whoever asked never waits for it. It is over when it returns and everything it started has finished, and what it held is let go then. A throw is reported as an emit's is.
+
+- **Show nothing.** A prepare plays no part of the effect and writes nothing an emit would have to undo. It only leaves something behind that the next emit finds: an entry in a cache the module keeps, which `unload` empties.
+- **Key what you keep by what it was made from.** Look the kept work up in `emit` under the same key `prepare` stored it under, built by one function both call, from everything the work depends on: where the instance stands (`ctx.ref.WorldCFrame`), each param that changes the result, and what it was made against in the world. A prepare for an instance that has since moved, or whose params changed, must make the work again for the new state.
+- **Expect to be called again and again.** A host calls it when the instance is placed, each time it comes to rest after a move, when a param changes and before a sequence plays it. Return at once when the work for this state is already kept or already being made, and cap what the cache holds.
+- **Draw what an emit would draw.** A random choice the kept work depends on has to be the one the next emit makes: draw it in `prepare`, keep it under the key, and have `emit` take the kept draw before it draws its own.
+- **Do not count on it.** An emit that was never prepared, or whose kept work was let go, plays as it would without the hook.
+
+A game asks with `ForgeVFX.prepare(...)`, which takes instances as `emit` does, finds every effect under them with a `prepare`, and plays nothing:
+
+```luau
+vfx.prepare(workspace.Boss.Slam)
+-- the windup plays
+vfx.emit(workspace.Boss.Slam)
+```
+
+It never yields, returns what `emit` returns (`Clear` ends what is still being prepared, `Finished` resolves once it all is), and costs next to nothing where no registered effect has a `prepare`. An options table after the instances, as `emit` takes one, is accepted and not read, so one argument list serves both calls; any other argument that is not an instance is left out with one warning. Prepare the instance that will be emitted, where it will be emitted: a copy that is moved before its emit is prepared after the move. Call it when the place is known and settle a moving instance first, since each new place is new work: VFX Forge waits until an instance has stood still for 0.3 seconds, then asks the four latest touched, one at a time. A sequence prepares its own world clips, in the plugin's Timeline as a sequence is read and in game two seconds ahead of each clip's frame; a clip that follows a rig or the camera is placed only as it fires, so it is not prepared. A sequence prepares on a hidden copy of the effect that is anchored, out of every collision and query, and has every emitter, light, beam, trail and sound in it switched off, so a `prepare` reads its rows and its place off the copy and nothing else.
+
 ## Hosts that run their own watcher
 
 The game's discovery starts in `ForgeVFX.init`. A host that registers and reloads custom effects itself, as the plugin does, calls `ForgeVFX.init({ discover = false })` so the two never register one module twice.
 
 ## Errors
 
-A module that fails to load, throws in `params` or breaks a rule is refused with every reason named, and in the plugin the version before it stays registered. An `emit`, step, tween callback, `sdk.apply` write or piece that throws is warned about once per instance, and its effect ends and lets go of what it held.
+A module that fails to load, throws in `params` or breaks a rule is refused with every reason named, and in the plugin the version before it stays registered. An `emit`, `prepare`, step, tween callback, `sdk.apply` write or piece that throws is warned about once per instance, and its effect ends and lets go of what it held.
 
 To say an effect cannot play, call `error(text)`: it is reported once per instance and the effect ends. To say something went wrong that the effect recovers from, call `sdk.warn(ctx, text)`: it is logged once per instance and text, and the effect plays on. Give `sdk.warn` a fixed sentence with no changing number in it, since every distinct text is logged and kept.
 

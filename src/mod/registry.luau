@@ -687,6 +687,10 @@ function registry.problems(module: Module, except: Module?): { string }
     fail(found, id, "duration must be a rule")
   end
 
+  if module.prepare ~= nil and type(module.prepare) ~= "function" then
+    fail(found, id, "prepare must be a function")
+  end
+
   if module.selected ~= nil and type(module.selected) ~= "function" then
     fail(found, id, "selected must be a function")
   end
@@ -918,6 +922,17 @@ end
 
 function registry.list()
   return table.clone(modules)
+end
+
+-- whether any registered module has something to prepare, asked before anything is scanned for one
+function registry.prepares(): boolean
+  for _, module in modules do
+    if module.prepare ~= nil then
+      return true
+    end
+  end
+
+  return false
 end
 
 function registry.owned(module: Module): Owned

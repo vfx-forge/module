@@ -282,6 +282,26 @@ export function emit(...instances: Instance[]): EmitResult;
 export function emit(...args: [...instances: Instance[], options: EmitOptions]): EmitResult;
 
 /**
+ * Make ready what the next emit of the provided instances would wait for, and play nothing.
+ * Every effect under them whose module has a prepare (a custom effect that cuts, bakes or loads
+ * ahead) runs it on a thread of its own, so the call never yields; an effect without one is
+ * left alone, and where no registered effect has one the call costs next to nothing.
+ * Call it once the instance stands where it will be emitted. Safe to call again and again.
+ * @param instances One or more Roblox instances that will be emitted soon
+ * @returns Result object: Clear ends what is still being prepared, Finished resolves once it all is
+ */
+export function prepare(...instances: Instance[]): EmitResult;
+
+/**
+ * As above with an emit's options table after the instances, so one argument list serves both
+ * calls. The table is accepted and not read: nothing a prepare does is decided by a seed, a
+ * budget, a reel or a clock.
+ * @param args One or more Roblox instances, then an EmitOptions table
+ * @returns Result object: Clear ends what is still being prepared, Finished resolves once it all is
+ */
+export function prepare(...args: [...instances: Instance[], options: EmitOptions]): EmitResult;
+
+/**
  * Emit VFX effects with a specific render depth.
  * @param depth Render priority depth for the effect
  * @param instances One or more Roblox instances to emit effects from
@@ -814,6 +834,13 @@ export namespace SDK {
 		): number;
 		/** Plays the effect on ctx.ref. */
 		emit(
+			sdk: V1,
+			ctx: Ctx,
+			attrs: Record<string, unknown>,
+			props: Record<string, unknown>,
+		): void;
+		/** Makes ready what the next emit of ctx.ref would wait for, and shows nothing. */
+		prepare?(
 			sdk: V1,
 			ctx: Ctx,
 			attrs: Record<string, unknown>,

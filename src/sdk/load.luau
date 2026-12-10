@@ -19,6 +19,7 @@ local FIELDS = {
   "params",
   "duration",
   "emit",
+  "prepare",
   "unload",
   "template",
 }
@@ -195,7 +196,7 @@ local function checkFields(author: any, found: { string })
     table.insert(found, "emit must be a function")
   end
 
-  for _, field in { "params", "duration", "unload", "template" } do
+  for _, field in { "params", "duration", "prepare", "unload", "template" } do
     if author[field] ~= nil and type(author[field]) ~= "function" then
       table.insert(found, `{field} must be a function`)
     end
@@ -979,6 +980,7 @@ function load.assemble(
 
   local run = facade.run
   local emit = author.emit
+  local prepare = author.prepare
   local duration = author.duration
   local template = author.template
 
@@ -1009,6 +1011,12 @@ function load.assemble(
     emit = function(ctx: any, attrs: any, props: any)
       run(emit, ctx, attrs, props)
     end,
+    -- run as an emit is, so the sdk answers it the same and a throw ends it the same
+    prepare = if prepare ~= nil
+      then function(ctx: any, attrs: any, props: any)
+        run(prepare, ctx, attrs, props)
+      end
+      else nil,
     template = if template ~= nil then facade.template(template, alias, path) else nil,
   }
 

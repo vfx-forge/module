@@ -32,6 +32,8 @@ export type Module = {
   -- says per instance whether it does
   copies: (boolean | (ref: Instance) -> boolean)?,
   emit: (ctx: any, attrs: any, props: any) -> (),
+  -- makes ready what the next emit of the instance would wait for, and shows nothing
+  prepare: ((ctx: any, attrs: any, props: any) -> ())?,
   selected: ((ctx: any) -> ())?,
 }
 

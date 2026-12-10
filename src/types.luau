@@ -27,6 +27,7 @@ export type EffectsService = {
   deinit: () -> (),
 
   emit: (depth: number, ...any) -> EmitEnv,
+  prepare: (...any) -> EmitEnv,
   emitNested: (
     part: Instance,
     depth: number,
@@ -64,6 +65,7 @@ export type Api = {
   deinit: () -> (),
 
   emit: (...any) -> EmitEnv,
+  prepare: (...any) -> EmitEnv,
   emitWithDepth: (depth: number, ...Instance) -> EmitEnv,
   hookProperty: (obj: Instance, property: string) -> WriteHook,
   hookAttribute: (obj: Instance, name: string) -> WriteHook,

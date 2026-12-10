@@ -8,6 +8,21 @@ const format = require("@mod/sequence/format")
 const FADE_MIN = 0.5
 const FADE_MAX = 10
 
+-- the classes whose Enabled draws, lights, shows or runs something by itself
+const SWITCHED = {
+  "Beam",
+  "Fire",
+  "Light",
+  "Smoke",
+  "Trail",
+  "Sparkles",
+  "Highlight",
+  "BaseScript",
+  "LayerCollector",
+  "ParticleEmitter",
+  "ProximityPrompt",
+}
+
 const place = {}
 
 -- the longest a held copy fades, which the plugin's preview holds to too
@@ -178,6 +193,118 @@ function place.quiet(copy: Instance)
 
   for _, inst in copy:GetDescendants() do
     untag(inst)
+  end
+end
+
+-- whether anything in `effect` has something to prepare, which a host asks
+-- before it makes a copy to prepare
+function place.prepares(effect: Instance): boolean
+  if not registry.prepares() then
+    return false
+  end
+
+  const module = registry.of(effect)
+
+  if module ~= nil and module.prepare ~= nil then
+    return true
+  end
+
+  for _, hit in registry.scan(effect, module) do
+    if hit.effect ~= nil and hit.effect.prepare ~= nil then
+      return true
+    end
+  end
+
+  return false
+end
+
+-- what shows, sounds, collides or runs from an instance by itself, taken off
+-- it. a part is held where it was placed, out of every query, touch and
+-- collision, so nothing in the place meets it and no cast finds it
+const function still(inst: Instance)
+  const target = inst :: any
+
+  if inst:IsA("BasePart") then
+    target.Anchored = true
+    target.CanCollide = false
+    target.CanTouch = false
+    target.CanQuery = false
+    target.LocalTransparencyModifier = 1
+
+    return
+  end
+
+  if inst:IsA("Decal") then
+    target.LocalTransparencyModifier = 1
+
+    return
+  end
+
+  -- one that plays as it is removed would sound as the copy goes
+  if inst:IsA("Sound") then
+    target.Playing = false
+    target.PlayOnRemove = false
+
+    return
+  end
+
+  for _, class in SWITCHED do
+    if inst:IsA(class) then
+      target.Enabled = false
+
+      return
+    end
+  end
+end
+
+-- a placed copy cut down to what a prepare reads: each instance with
+-- something to prepare, what it holds and what holds it, where the copy was
+-- placed and with its own attributes and tags. the copy stands in the world
+-- ahead of the clip's own only to be prepared, so nothing of it may show,
+-- sound, play, collide or be found by a cast: what is kept is stilled, an
+-- instance that prepares included, so a prepare that reads an engine Enabled
+-- off its copy reads false. called once the copy is placed, since a model is
+-- pivoted by parts this takes out, and before it is parented, so nothing of
+-- it runs first
+function place.bare(copy: Instance)
+  const module = registry.of(copy)
+  const kept: { [Instance]: boolean } = {}
+
+  const function keep(inst: Instance)
+    kept[inst] = true
+
+    for _, below in inst:GetDescendants() do
+      kept[below] = true
+    end
+
+    local above = inst
+
+    while above ~= copy do
+      above = above.Parent :: Instance
+      kept[above] = true
+    end
+  end
+
+  if module ~= nil and module.prepare ~= nil then
+    keep(copy)
+  end
+
+  for _, hit in registry.scan(copy, module) do
+    if hit.effect ~= nil and hit.effect.prepare ~= nil then
+      keep(hit.instance)
+    end
+  end
+
+  kept[copy] = true
+
+  for _, inst in copy:GetDescendants() do
+    if not kept[inst] and inst.Parent ~= nil then
+      inst:Destroy()
+    end
+  end
+
+  for inst in kept do
+    still(inst)
   end
 end
 

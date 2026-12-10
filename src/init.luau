@@ -335,6 +335,18 @@ function api.emitWithDepth(depth: number, ...: Instance)
   return fullEmit(depth, ...)
 end
 
+-- every effect under the instances whose module has a prepare makes ready
+-- what its next emit there would wait for, and nothing plays. it never yields,
+-- and costs next to nothing where no registered effect prepares. an emit's
+-- options table after the instances is taken and not read
+function api.prepare(...: any)
+  if not api.setup then
+    logger.error("not initialized")
+  end
+
+  return runtime().effects.prepare(...)
+end
+
 -- the seconds of one frame an emit may spend starting its effects before the
 -- rest wait for the next frame; nil or 0 starts every effect in the call
 function api.setBudget(seconds: number?)

@@ -23,6 +23,7 @@ const Players = game:GetService("Players")
 export type Host = {
   setup: boolean,
   emit: (...any) -> any,
+  prepare: ((...any) -> any)?,
   enable: (obj: Instance, options: any?) -> (),
   disable: (obj: Instance) -> (),
   load: ((model: Model, id: number) -> AnimationTrack?)?,
@@ -75,6 +76,11 @@ const LAP = {} :: timeline.Mark
 -- on it: an animation the game may not use is refused after LoadAnimation
 -- answers, and never gets a Length
 const LOAD_GRACE = 3
+
+-- how far ahead of its frame a world clip's effect is prepared, in seconds:
+-- time for a few of the engine's cuts, and near enough that what an effect
+-- keeps for a clip is still kept when it fires
+const PREPARE_AHEAD = 2
 
 -- the properties that point at another instance, as the export points them
 -- at its own copies; a joint binds the parts it names, and only a Beam or a
@@ -684,6 +690,20 @@ const function play(read: Read, host: Host, given: unknown?): Handle
   const live: { [Instance]: Instance } = {}
 
   const emits: { [any]: true } = {}
+
+  -- each effect being prepared ahead of its clip, to the copy it is prepared on
+  const readying: { [any]: Instance } = {}
+
+  -- the clip marks in frame order, and the first not yet looked at this lap
+  const coming: { timeline.Mark } = {}
+  local upcoming = 1
+
+  for _, mark in plan.marks do
+    if mark.kind == "clip" then
+      table.insert(coming, mark)
+    end
+  end
+
   const holds: { [number]: Instance } = {}
   const parts: { movement.Part } = {}
   const signals: { [string]: GoodSignal.Signal<> } = {}
@@ -1023,6 +1043,75 @@ const function play(read: Read, host: Host, given: unknown?): Handle
     end)
   end
 
+  -- a world clip's effect prepared where the clip will put it: a copy placed
+  -- as the clip's own is, cut down to what prepares and unseen, gone once it
+  -- is ready. a followed clip is placed where its rig's part is as it fires
+  -- and a camera clip where the camera is, which nothing knows ahead
+  const function ready(index: number, frame: number)
+    const item = plan.clips[index]
+    const effect = read.found[item]
+    const prepare = host.prepare
+
+    if prepare == nil or effect == nil or item.attach ~= format.ATTACH_WORLD or not place.prepares(effect) then
+      return
+    end
+
+    const rig = rigs[read.groupOf[item]]
+
+    -- a rig the game moves is read where it stands as the clip fires
+    if rig.movement == movement.NONE and place.rootOf(rig.model) ~= nil then
+      return
+    end
+
+    const copy = effect:Clone()
+
+    place.quiet(copy)
+
+    const offsetBy = if typeof(item.offset) == "CFrame" then item.offset else CFrame.identity
+    const out = place.world(effect, copy, keys.world(movement.rootAt(rig, frame), offsetBy))
+
+    place.bare(copy)
+    out.Parent = holderOf()
+
+    const ok, env = pcall(prepare, copy)
+
+    if not ok then
+      out:Destroy()
+      logger.warn(`{rowName(read.groupOf[item], item)} failed to prepare: {env}`)
+
+      return
+    end
+
+    readying[env] = out
+    env.Finished:finally(function()
+      if readying[env] then
+        readying[env] = nil
+        out:Destroy()
+        settle()
+      end
+    end)
+  end
+
+  -- every clip within PREPARE_AHEAD of the frame the clock stands at, once a
+  -- lap. one due on this very frame gains nothing from it
+  const function readyAhead()
+    const horizon = state.frame + PREPARE_AHEAD * plan.fps
+
+    while upcoming <= #coming and coming[upcoming].frame <= horizon do
+      const mark = coming[upcoming]
+
+      upcoming += 1
+
+      if mark.frame > state.frame then
+        const ok, err = pcall(ready, mark.index, mark.frame)
+
+        if not ok then
+          logger.warn(`a clip at frame {mark.frame} of {data.name} failed to prepare: {err}`)
+        end
+      end
+    end
+  end
+
   const function part(index: number, frame: number)
     const item = plan.parts[index]
     const source = read.found[item]
@@ -1115,6 +1204,13 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     for index in holds do
       off(index)
+    end
+
+    -- nothing more of the play will fire
+    for env, out in readying do
+      readying[env] = nil
+      env.Clear()
+      out:Destroy()
     end
 
     clock.drop(playClock)
@@ -1234,10 +1330,14 @@ const function play(read: Read, host: Host, given: unknown?): Handle
 
     -- each lap moves the rigs along their keys again
     if wrapped then
+      upcoming = 1
+
       for _, rig in byName do
         rig.done = false
       end
     end
+
+    readyAhead()
 
     follow(wrapped)
 
@@ -1270,6 +1370,8 @@ const function play(read: Read, host: Host, given: unknown?): Handle
       ending = true
     end
   end
+
+  readyAhead()
 
   -- a play whose step fails ends, rather than holding its copies for good
   compute = scheduler.add("compute", function(deltaTime: number)
