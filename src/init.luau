@@ -90,6 +90,10 @@ local warnedScale = false
 -- runtime's own listeners take over from as it starts
 local waiting: { RBXScriptConnection } = {}
 
+-- the api another copy had filed in shared.vfx when this one took its place,
+-- held weakly so a copy that has unloaded is never kept alive by this one
+const previous = setmetatable({}, { __mode = "v" })
+
 -- the built-ins register once, when the module loads
 registry.register(Beam)
 registry.register(Trail)
@@ -133,6 +137,14 @@ lazy.onStart("runtime", function(services: any)
   services.enabled_effects.init(api.scope, services.effects)
 end)
 
+local function fileApi()
+  if shared.vfx ~= api then
+    previous.api = shared.vfx
+  end
+
+  shared.vfx = api
+end
+
 local function kindOf(obj: Instance): string?
   local module = registry.of(obj)
 
@@ -143,7 +155,7 @@ end
 -- instance tagged after this, each kind at its first emit, and what the
 -- place starts with at the host's prepare of each name this answers
 local function deferredInit(step: (() -> boolean)?): { string }
-  shared.vfx = api
+  fileApi()
 
   -- live before anything that can wait: the sound's init may yield (its dock
   -- widget), and an emit in that wait loads the runtime, which starts only
@@ -233,7 +245,7 @@ function api.init(params: params?)
 
   services.pool.init(api.scope)
 
-  shared.vfx = api
+  fileApi()
 
   -- init services
   services.effects.init(api)
@@ -257,10 +269,16 @@ function api.deinit()
   api.setup = false
 
   -- a newer copy, as the plugin's next version loads, can start before this
-  -- one unloads, and keeps what it filed
+  -- one unloads, and keeps what it filed. a copy this one took the place of
+  -- that still runs, as one whose replacement failed to start does, gets it
+  -- back
   if shared.vfx == api then
-    shared.vfx = nil
+    const back = previous.api
+
+    shared.vfx = if type(back) == "table" and back.setup == true then back else nil
   end
+
+  previous.api = nil
 
   watch.stop()
 

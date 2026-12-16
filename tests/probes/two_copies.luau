@@ -26,19 +26,22 @@ for _, teardown in { { "effects", "deinit" }, { "enabled_effects", "clear" }, { 
   service[teardown[2]] = function() end
 end
 
-local older = require("@root") :: any
+-- a copy of the index of its own, as each plugin version loads one, the
+-- built-ins registered again as a copy loaded from another folder does
+local function copy(): any
+  registry.clear()
 
--- the second copy registers the built-ins again, as a copy loaded from another
--- folder does
-registry.clear()
+  local env = setmetatable({
+    require = function(name: string)
+      return require(name)
+    end,
+  }, { __index = getfenv(1) })
 
-local env = setmetatable({
-  require = function(name: string)
-    return require(name)
-  end,
-}, { __index = getfenv(1) })
+  return luau.load(fs.readFile("src/init.luau"), { debugName = "src/init.luau", environment = env })()
+end
 
-local newer = luau.load(fs.readFile("src/init.luau"), { debugName = "src/init.luau", environment = env })() :: any
+-- the older copy unloads first, as a swap that starts its next version does
+local older, newer = copy(), copy()
 
 older.init({ discover = false })
 newer.init({ discover = false })
@@ -51,4 +54,25 @@ local left = shared.vfx == newer
 
 newer.deinit()
 
-print(serde.encode("json", { distinct = older ~= newer, started = started, left = left, cleared = shared.vfx == nil }))
+local cleared = shared.vfx == nil
+
+-- the newer copy unloads first, as a swap whose next version fails to start
+-- after its init does, leaving the older running
+local kept, failed = copy(), copy()
+
+kept.init({ discover = false })
+failed.init({ discover = false })
+failed.deinit()
+
+local restored = shared.vfx == kept
+
+kept.deinit()
+
+print(serde.encode("json", {
+  distinct = older ~= newer,
+  started = started,
+  left = left,
+  cleared = cleared,
+  restored = restored,
+  emptied = shared.vfx == nil,
+}))

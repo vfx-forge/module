@@ -926,7 +926,7 @@ harness.suite(function()
   harness.describe("shared.vfx", function()
     -- two copies of the index in a process of their own, since lune has no
     -- shared and a real init starts what a spec here cannot stop
-    test("an older copy's unload leaves it to a newer copy that took it since", function()
+    test("a copy's unload leaves it to a newer copy, and hands it back to an older one still running", function()
       local result = process.exec("lune", { "run", "tests/probes/two_copies" })
 
       assert(result.ok, `the probe failed: {result.stderr}`)
@@ -938,6 +938,8 @@ harness.suite(function()
       expect(seen.started).toBe(true)
       expect(seen.left).toBe(true)
       expect(seen.cleared).toBe(true)
+      expect(seen.restored).toBe(true)
+      expect(seen.emptied).toBe(true)
     end)
   end)
 end)
