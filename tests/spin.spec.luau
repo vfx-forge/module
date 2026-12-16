@@ -23,6 +23,9 @@ frame.configure(harness.fakeEncoding, harness.fakeCompression)
 const SCALE: { [Instance]: number } = {}
 const PIVOT: { [Instance]: CFrame } = {}
 
+-- every scale ScaleTo was called with, for a model a spec watches
+const CALLS: { [Instance]: { number } } = {}
+
 const function above(m: Instance): number
   local s = 1
   local at = m.Parent
@@ -44,6 +47,10 @@ end)
 
 roblox.implementMethod("Model", "ScaleTo", function(m: Instance, s: number)
   const was = (SCALE[m] or 1) * above(m)
+
+  if CALLS[m] ~= nil then
+    table.insert(CALLS[m], s)
+  end
 
   SCALE[m] = s / above(m)
 
@@ -309,6 +316,56 @@ harness.suite(function()
       expect(env.Finished:getStatus()).toBe("Started")
 
       effects.deinit()
+    end)
+
+    test("its Scale calls ScaleTo only on a frame the scale moves, however little it moves", function()
+      -- a rise of a thousandth over half a second, held, then the end lane's
+      -- fall over the last half second
+      const m = model({ SpinDuration = 2 }, {
+        Scale = {
+          start = { tween(1, 1.001, { duration = 0.5 }) },
+          ["end"] = { { kind = "tween", chain = true, finish = value.lit(1), share = 0.25 } },
+        },
+      })
+
+      const calls = {}
+      const perFrame = {}
+
+      CALLS[m] = calls
+      SCALE[m] = nil
+
+      effects.emit(0, m)
+
+      for i = 1, 80 do
+        const before = #calls
+
+        scheduler.frame(FRAME)
+        perFrame[i] = #calls - before
+      end
+
+      effects.deinit()
+      CALLS[m] = nil
+
+      local repeated, rising, holding = 0, 0, 0
+
+      for i = 2, #calls do
+        if calls[i] == calls[i - 1] then
+          repeated += 1
+        end
+      end
+
+      for i = 1, 14 do
+        rising += perFrame[i]
+      end
+
+      for i = 19, 46 do
+        holding += perFrame[i]
+      end
+
+      expect(repeated).toBe(0)
+      expect(rising).toBe(14)
+      expect(holding).toBe(0)
+      near(calls[#calls], 1, "the scale it ends at")
     end)
 
     test("a speed from outside still slows or hurries its Scale: half speed ends it at 4 s, double at 1 s", function()

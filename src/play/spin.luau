@@ -54,11 +54,23 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   const ended = lifetime.join(scope)
   const scaled = lifetime.add(ended)
 
+  -- the scale last written: ScaleTo rescales everything in the model, so a
+  -- frame the Scale holds on calls nothing, and any other is written however
+  -- little it moved
+  local written: number? = nil
+
   -- a queue that stops resolving partway would throw every frame, and a
   -- stepper that throws ends the spin
   const scaling = tween.drive(scope, attrs.Scale, function(v: any)
-    if typeof(v) == "number" then
-      ref:ScaleTo(math.max(v, MIN_SCALE))
+    if typeof(v) ~= "number" then
+      return
+    end
+
+    const s = math.max(v, MIN_SCALE)
+
+    if s ~= written then
+      written = s
+      ref:ScaleTo(s)
     end
   end, nil, scaled)
 
