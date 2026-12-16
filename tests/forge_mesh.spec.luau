@@ -2496,6 +2496,36 @@ harness.suite(function()
       end)
     end)
 
+    test("a fade in, hold, fade out curve leaves Transparency alone for the whole hold", function()
+      const attributes = { DestroyDelay = 1, Lifetime = NumberRange.new(1, 1) }
+      const keys = { { 0, { 1 } }, { 0.2, { 0.3 } }, { 0.8, { 0.3 } }, { 1, { 1 } } }
+
+      lived({ Transparency = curveOf(1, keys) }, attributes, function(piece)
+        frames(14)
+
+        -- a value no frame of the curve writes, which stands only while the
+        -- piece writes nothing
+        const MARK = 0.125
+
+        piece.Transparency = MARK
+
+        local kept = 0
+
+        for _ = 1, 32 do
+          frames(1)
+
+          if piece.Transparency == MARK then
+            kept += 1
+          end
+        end
+
+        expect(kept).toBe(32)
+
+        frames(8)
+        expect(piece.Transparency > 0.3).toBe(true)
+      end)
+    end)
+
     test("a slow Size ramp of a twentieth of a stud moves every frame, never in steps", function()
       const attributes = { DestroyDelay = 1, Lifetime = NumberRange.new(2, 2) }
 

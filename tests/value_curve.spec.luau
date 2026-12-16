@@ -258,6 +258,25 @@ harness.suite(function()
       expect(flat(widened, { 1, 0 })).toBe(false)
     end)
 
+    test("a hold between two keys alike reads their value to the last digit, beside segments that move", function()
+      -- a fade in, a hold, a fade out, at the 60 frames a second a piece reads
+      -- it on, and on a channel that holds while another moves
+      for _, v in { 0.3, 0.5, 0.95 } do
+        const read = value_curve.sampler({
+          channels = 2,
+          linked = true,
+          keys = { key(0, { 1, 0 }), key(0.2, { v, 0.5 }), key(0.8, { v, 1 }), key(1, { 1, 0 }) },
+        })
+
+        for f = 13, 47 do
+          const got = read(f / 60)
+
+          expect(got[1] == v).ok()
+          expect(got[2] > 0.5 and got[2] < 1).ok()
+        end
+      end
+    end)
+
     test("t outside 0..1 clamps", function()
       const c = { channels = 1, linked = true, keys = { key(0, { 2 }), key(1, { 6 }) } }
 

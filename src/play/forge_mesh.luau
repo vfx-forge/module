@@ -65,9 +65,19 @@ const FACES = {
 
 const WHITE = Color3.new(1, 1, 1)
 
+const SINGLE = buffer.create(4)
+
 const isVector = launch_common.isVector
 const numberOr = launch_common.numberOr
 const modified = launch_common.modified
+
+-- `v` as the engine keeps a piece's numbers, in float32: a value that rounds
+-- to the one last written is no change to write
+const function single(v: number)
+  buffer.writef32(SINGLE, 0, v)
+
+  return buffer.readf32(SINGLE, 0)
+end
 
 -- whether the camera turns a States piece's mesh, its launch still turning
 -- where its states go
@@ -262,6 +272,10 @@ end
 -- differs from what was last written. a change is never held back until it
 -- is a step wide, which a slow tween over a narrow range drew as a stutter
 const function due(g: Gate, v: any, first: boolean)
+  if type(v) == "number" then
+    v = single(v)
+  end
+
   if v == nil or (not first and v == g.written) then
     return false
   end
@@ -829,7 +843,7 @@ const function piece(
     end
 
     if first or not clearFlat then
-      const clear = clearAt(t)[1]
+      const clear = single(clearAt(t)[1])
 
       if first or clear ~= writtenClear then
         writtenClear = clear

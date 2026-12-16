@@ -328,6 +328,13 @@ function value_curve.sampler(curve: Curve, draws: { number }?): ((t: number) -> 
   -- curve's always do, so one time solve serves them all
   const shared = table.create(count, true)
 
+  -- per segment and channel: whether it holds one value, its keys alike and
+  -- its value handles flat. the cubic reads such a segment a last digit off
+  -- as s moves, so it is answered with the value itself; per segment, whether
+  -- every channel holds, so nothing there is solved
+  const held = table.create(count * channels, false)
+  const still = table.create(count, true)
+
   local flat = true
 
   for i = 1, count - 1 do
@@ -359,7 +366,10 @@ function value_curve.sampler(curve: Curve, draws: { number }?): ((t: number) -> 
         shared[i] = false
       end
 
-      if ty1[at] ~= 0 or ty2[at] ~= 0 or values[at] ~= values[at + channels] then
+      held[at] = ty1[at] == 0 and ty2[at] == 0 and values[at] == values[at + channels]
+
+      if not held[at] then
+        still[i] = false
         flat = false
       end
     end
@@ -398,14 +408,17 @@ function value_curve.sampler(curve: Curve, draws: { number }?): ((t: number) -> 
     const t0, t1 = times[i], times[i + 1]
     const from = (i - 1) * channels
     const to = i * channels
-    const one = if shared[i] then solve(t0, tx1[from + 1], tx2[from + 1], t1, t) else nil
+    const one = if shared[i] and not still[i] then solve(t0, tx1[from + 1], tx2[from + 1], t1, t) else nil
 
     for c = 1, channels do
       const at = from + c
-      const s = one or solve(t0, tx1[at], tx2[at], t1, t)
       const v0, v1 = values[at], values[to + c]
 
-      out[c] = cubic(v0, v0 + ty1[at], v1 + ty2[at], v1, s)
+      if held[at] then
+        out[c] = v0
+      else
+        out[c] = cubic(v0, v0 + ty1[at], v1 + ty2[at], v1, one or solve(t0, tx1[at], tx2[at], t1, t))
+      end
     end
 
     return out
