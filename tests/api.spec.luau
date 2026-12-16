@@ -1,3 +1,6 @@
+local serde = require("@lune/serde")
+local process = require("@lune/process")
+
 local attr = require("@mod/attributes")
 local clock = require("@mod/clock")
 local harness = require("@tests/harness")
@@ -917,6 +920,24 @@ harness.suite(function()
 
         expect(stand.seen.passive).toBe(3)
       end)
+    end)
+  end)
+
+  harness.describe("shared.vfx", function()
+    -- two copies of the index in a process of their own, since lune has no
+    -- shared and a real init starts what a spec here cannot stop
+    test("an older copy's unload leaves it to a newer copy that took it since", function()
+      local result = process.exec("lune", { "run", "tests/probes/two_copies" })
+
+      assert(result.ok, `the probe failed: {result.stderr}`)
+
+      local lines = string.split(string.gsub(result.stdout, "\n+$", ""), "\n")
+      local seen = serde.decode("json", lines[#lines])
+
+      expect(seen.distinct).toBe(true)
+      expect(seen.started).toBe(true)
+      expect(seen.left).toBe(true)
+      expect(seen.cleared).toBe(true)
     end)
   end)
 end)

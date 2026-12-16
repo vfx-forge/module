@@ -256,7 +256,11 @@ function api.deinit()
 
   api.setup = false
 
-  shared.vfx = nil
+  -- a newer copy, as the plugin's next version loads, can start before this
+  -- one unloads, and keeps what it filed
+  if shared.vfx == api then
+    shared.vfx = nil
+  end
 
   watch.stop()
 
