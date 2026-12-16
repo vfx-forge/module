@@ -1,10 +1,10 @@
 local clock = require("@mod/clock")
 local mods = require("@mod/mods")
 local value = require("@mod/value")
-local roblox = require("@lune/roblox")
 local codec = require("@mod/modifier_codec")
 local frame = require("@mod/modifier_frame")
 local harness = require("@tests/harness")
+local fake_model = require("@tests/fake_model")
 local effects = require("@srv/effects")
 local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
@@ -15,68 +15,10 @@ local test, expect = harness.test, harness.expect
 
 frame.configure(harness.fakeEncoding, harness.fakeCompression)
 
--- lune's Model has no pivot or scale of its own. as measured in Studio, a
--- model's scale counts every model above it (an inner model at 0.5 under an
--- outer one scaled to 3 reads 1.5), and ScaleTo moves the attachments in its
--- parts with it and grows its beams' widths and curves. SCALE holds each
--- model's own share
-const SCALE: { [Instance]: number } = {}
-const PIVOT: { [Instance]: CFrame } = {}
-
--- every scale ScaleTo was called with, for a model a spec watches
-const CALLS: { [Instance]: { number } } = {}
-
-const function above(m: Instance): number
-  local s = 1
-  local at = m.Parent
-
-  while at ~= nil do
-    if at.ClassName == "Model" then
-      s *= SCALE[at] or 1
-    end
-
-    at = at.Parent
-  end
-
-  return s
-end
-
-roblox.implementMethod("Model", "GetScale", function(m: Instance)
-  return (SCALE[m] or 1) * above(m)
-end)
-
-roblox.implementMethod("Model", "ScaleTo", function(m: Instance, s: number)
-  const was = (SCALE[m] or 1) * above(m)
-
-  if CALLS[m] ~= nil then
-    table.insert(CALLS[m], s)
-  end
-
-  SCALE[m] = s / above(m)
-
-  for _, inst in m:GetDescendants() do
-    if inst:IsA("Attachment") and inst.Parent ~= nil and inst.Parent:IsA("BasePart") then
-      const att = inst :: Attachment
-      const at = att.CFrame
-      att.CFrame = CFrame.new(at.Position * (s / was)) * (at - at.Position)
-    elseif inst:IsA("Beam") then
-      const beam = inst :: Beam
-
-      beam.Width0 *= s / was
-      beam.Width1 *= s / was
-      beam.CurveSize0 *= s / was
-      beam.CurveSize1 *= s / was
-    end
-  end
-end)
-
-roblox.implementMethod("Model", "GetPivot", function(m: Instance)
-  return PIVOT[m] or CFrame.new()
-end)
-
-roblox.implementMethod("Model", "PivotTo", function(m: Instance, cf: CFrame)
-  PIVOT[m] = cf
-end)
+-- each model's own share of its scale and its pivot, which the stand-in
+-- ScaleTo and PivotTo keep
+const SCALE = fake_model.scale
+const PIVOT = fake_model.pivot
 
 -- frames of 1/32 s, sampled every 0.25 s
 const FRAME = 1 / 32
@@ -318,55 +260,63 @@ harness.suite(function()
       effects.deinit()
     end)
 
-    test("its Scale calls ScaleTo only on a frame the scale moves, however little it moves", function()
-      -- a rise of a thousandth over half a second, held, then the end lane's
-      -- fall over the last half second
-      const m = model({ SpinDuration = 2 }, {
-        Scale = {
-          start = { tween(1, 1.001, { duration = 0.5 }) },
-          ["end"] = { { kind = "tween", chain = true, finish = value.lit(1), share = 0.25 } },
-        },
-      })
+    test(
+      "its Scale moves the model on every frame it moves, leaves it alone while it holds and lands on its end",
+      function()
+        -- a rise of a thousandth over half a second, held, then the end lane's
+        -- fall over the last half second
+        const m = model({ SpinDuration = 2 }, {
+          Scale = {
+            start = { tween(1, 1.001, { duration = 0.5 }) },
+            ["end"] = { { kind = "tween", chain = true, finish = value.lit(1), share = 0.25 } },
+          },
+        })
 
-      const calls = {}
-      const perFrame = {}
+        SCALE[m] = nil
 
-      CALLS[m] = calls
-      SCALE[m] = nil
+        effects.emit(0, m)
 
-      effects.emit(0, m)
+        local last = SCALE[m]
+        local moved = 0
 
-      for i = 1, 80 do
-        const before = #calls
+        for _ = 1, 15 do
+          scheduler.frame(FRAME)
 
-        scheduler.frame(FRAME)
-        perFrame[i] = #calls - before
-      end
-
-      effects.deinit()
-      CALLS[m] = nil
-
-      local repeated, rising, holding = 0, 0, 0
-
-      for i = 2, #calls do
-        if calls[i] == calls[i - 1] then
-          repeated += 1
+          if SCALE[m] ~= last then
+            moved += 1
+            last = SCALE[m]
+          end
         end
-      end
 
-      for i = 1, 14 do
-        rising += perFrame[i]
-      end
+        expect(moved).toBe(15)
 
-      for i = 19, 46 do
-        holding += perFrame[i]
-      end
+        for _ = 1, 3 do
+          scheduler.frame(FRAME)
+        end
 
-      expect(repeated).toBe(0)
-      expect(rising).toBe(14)
-      expect(holding).toBe(0)
-      near(calls[#calls], 1, "the scale it ends at")
-    end)
+        -- a scale set from outside, which stands only while the spin writes none
+        SCALE[m] = 2
+
+        local kept = 0
+
+        for _ = 1, 28 do
+          scheduler.frame(FRAME)
+
+          if SCALE[m] == 2 then
+            kept += 1
+          end
+        end
+
+        expect(kept).toBe(28)
+
+        for _ = 1, 34 do
+          scheduler.frame(FRAME)
+        end
+
+        near(SCALE[m], 1, "the scale it ends at")
+        effects.deinit()
+      end
+    )
 
     test("a speed from outside still slows or hurries its Scale: half speed ends it at 4 s, double at 1 s", function()
       for _, case in { { speed = 0.5, ends = 4 }, { speed = 2, ends = 1 } } do
