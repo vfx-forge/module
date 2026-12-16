@@ -444,6 +444,31 @@ const function watched(piece: BasePart, name: string, count: number): (number, a
   return writes, last
 end
 
+-- the writes a piece's property takes over `count` frames, the largest
+-- `gap` between what two frames in a row read, and the last value read
+const function traced(
+  piece: BasePart,
+  name: string,
+  count: number,
+  gap: (a: any, b: any) -> number
+): (number, number, any)
+  local writes, jump, last = 0, 0, (piece :: any)[name]
+
+  for _ = 1, count do
+    frames(1)
+
+    const now = (piece :: any)[name]
+
+    if now ~= last then
+      writes += 1
+      jump = math.max(jump, gap(now, last))
+      last = now
+    end
+  end
+
+  return writes, jump, last
+end
+
 const function near1(a: number, b: number)
   return math.abs(a - b) < EPSILON
 end
@@ -1313,8 +1338,7 @@ harness.suite(function()
 
         expect(near(piece.CFrame.Position, want, LOOSE)).toBe(true)
 
-        -- within one write step of the half way fade
-        expect(math.abs(piece.Transparency - 0.5) <= 0.02 + EPSILON).toBe(true)
+        expect(math.abs(piece.Transparency - 0.5) <= LOOSE).toBe(true)
       end)
     end)
 
@@ -2450,22 +2474,53 @@ harness.suite(function()
       end)
     end)
 
-    test("Transparency follows its curve, within one write step", function()
+    test("Transparency follows its curve", function()
       lived({ Transparency = curveOf(1, { { 0, { 0 } }, { 1, { 1 } } }) }, { DestroyDelay = 1 }, function(piece)
         frames(30)
 
-        expect(math.abs(piece.Transparency - 0.5) < 0.02 + LOOSE).toBe(true)
+        expect(math.abs(piece.Transparency - 0.5) < LOOSE).toBe(true)
       end)
     end)
 
-    test("a slow Transparency ramp writes far fewer times than frames and ends exact", function()
-      const attributes = { DestroyDelay = 1, Lifetime = NumberRange.new(4, 4) }
+    test("a slow Transparency ramp over a small range moves every frame, never in steps", function()
+      const attributes = { DestroyDelay = 1, Lifetime = NumberRange.new(2, 2) }
 
-      lived({ Transparency = curveOf(1, { { 0, { 0 } }, { 1, { 1 } } }) }, attributes, function(piece)
-        const writes, last = watched(piece, "Transparency", 250)
+      lived({ Transparency = curveOf(1, { { 0, { 0.4 } }, { 1, { 0.5 } } }) }, attributes, function(piece)
+        const writes, jump, last = traced(piece, "Transparency", 125, function(a: number, b: number)
+          return math.abs(a - b)
+        end)
 
-        expect(writes < 240 / 3).toBe(true)
-        expect(last).toBe(1)
+        expect(writes >= 115).toBe(true)
+        expect(jump < 0.002).toBe(true)
+        expect(near1(last, 0.5)).toBe(true)
+      end)
+    end)
+
+    test("a slow Size ramp of a twentieth of a stud moves every frame, never in steps", function()
+      const attributes = { DestroyDelay = 1, Lifetime = NumberRange.new(2, 2) }
+
+      lived({ Size = curveOf(3, { { 0, { 1, 1, 1 } }, { 1, { 1.025, 1.025, 1.025 } } }) }, attributes, function(piece)
+        const writes, jump, last = traced(piece, "Size", 125, function(a: Vector3, b: Vector3)
+          return (a - b).Magnitude
+        end)
+
+        expect(writes >= 115).toBe(true)
+        expect(jump < 0.002).toBe(true)
+        expect(near(last, Vector3.new(2.05, 2.05, 2.05), EPSILON)).toBe(true)
+      end)
+    end)
+
+    test("a States piece's slow fade over a small range moves every frame, never in steps", function()
+      const list = { stateOf(0, { transparency = 0.4 }), stateOf(1, { transparency = 0.5 }) }
+
+      stated({ DestroyDelay = 1 }, list, function(piece)
+        const writes, jump, last = traced(piece, "Transparency", 125, function(a: number, b: number)
+          return math.abs(a - b)
+        end)
+
+        expect(writes >= 115).toBe(true)
+        expect(jump < 0.002).toBe(true)
+        expect(near1(last, 0.5)).toBe(true)
       end)
     end)
 
@@ -2489,91 +2544,9 @@ harness.suite(function()
       end)
     end)
 
-    test("a Transparency change under the step writes at most once before the end lands it", function()
-      lived({ Transparency = curveOf(1, { { 0, { 0 } }, { 1, { 0.015 } } }) }, { DestroyDelay = 1 }, function(piece)
-        const early = watched(piece, "Transparency", 40)
-
-        expect(early <= 1).toBe(true)
-
-        const _, last = watched(piece, "Transparency", 30)
-
-        expect(near1(last, 0.015)).toBe(true)
-      end)
-    end)
-
-    test("drift past the step writes, measured from the last write", function()
-      lived({ Transparency = curveOf(1, { { 0, { 0 } }, { 1, { 0.1 } } }) }, { DestroyDelay = 1 }, function(piece)
-        const writes, last = watched(piece, "Transparency", 70)
-
-        expect(writes >= 4 and writes <= 7).toBe(true)
-        expect(near1(last, 0.1)).toBe(true)
-      end)
-    end)
-
-    test("pieces spawned together cross their write steps on many different frames", function()
-      staged(function(fake)
-        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
-        const part = template(parent, { Speed = STILL, Lifetime = NumberRange.new(4, 4), EmitCount = 100 })
-
-        stubbed(part, { Transparency = curveOf(1, { { 0, { 0 } }, { 1, { 1 } } }) }, function()
-          const env = effects.emit(0, part)
-          const list = pieces(fake)
-          const last = {}
-          const perFrame = {}
-
-          expect(#list).toBe(100)
-
-          for index, piece in list do
-            last[index] = piece.Transparency
-          end
-
-          for frame = 1, 230 do
-            frames(1)
-
-            for index, piece in list do
-              if piece.Transparency ~= last[index] then
-                last[index] = piece.Transparency
-                perFrame[frame] = (perFrame[frame] or 0) + 1
-              end
-            end
-          end
-
-          local busiest, busy = 0, 0
-
-          for _, count in perFrame do
-            busiest = math.max(busiest, count)
-            busy += 1
-          end
-
-          expect(busiest <= 40).toBe(true)
-          expect(busy >= 200).toBe(true)
-          env:Clear()
-        end)
-      end)
-    end)
-
     test("the first frame writes whatever the value", function()
       lived({ Transparency = curveOf(1, { { 0, { 0.005 } }, { 1, { 0.01 } } }) }, nil, function(piece)
         expect(near1(piece.Transparency, 0.005)).toBe(true)
-      end)
-    end)
-
-    test("Size steps are relative, so a small piece still follows small changes", function()
-      staged(function(fake)
-        const _, parent = parentPart(CFrame.new(0, 10, 0), Vector3.new(4, 2, 4))
-        const part = template(parent, { Speed = STILL, Lifetime = NumberRange.new(1, 1), DestroyDelay = 1 })
-
-        part.Size = Vector3.new(0.1, 0.1, 0.1)
-
-        stubbed(part, { Size = curveOf(3, { { 0, { 1, 1, 1 } }, { 1, { 1.05, 1.05, 1.05 } } }) }, function()
-          const env = effects.emit(0, part)
-          const piece = pieces(fake)[1]
-          const writes, last = watched(piece, "Size", 70)
-
-          expect(writes >= 2 and writes <= 5).toBe(true)
-          expect(near(last, Vector3.new(0.105, 0.105, 0.105), EPSILON)).toBe(true)
-          env:Clear()
-        end)
       end)
     end)
 

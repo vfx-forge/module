@@ -45,18 +45,6 @@ const SETS = { Frames = "FrameSet", Textures = "TextureSet" }
 -- piece is never handed either
 const STATES_TAG = "ForgeMeshStates"
 
--- how far a piece's look must move from what was last written before a write
--- is worth it: transparency in absolute terms, size relative to itself on any
--- axis, color in 8 bit steps on any channel
-const CLEAR_STEP = 0.02
-const SIZE_STEP = 0.015
-const SIZE_FLOOR = 1e-4
-const COLOR_STEP = 2 / 255
-
--- a decal's UVs in steps of a texel of a 1024 map, its rotation in degrees
-const UV_STEP = 1 / 1024
-const TURN_STEP = 0.25
-
 -- how far into its path a piece looks ahead to face the way it sets off, and
 -- the shortest share of a frame on its path its velocity is read over
 const PROBE = 1 / 60
@@ -263,67 +251,22 @@ const function restOf(template: BasePart): state_list.Rest
   }
 end
 
--- one property of a piece the states write: what was last written, what was
--- sampled the frame before, and the share of a step the next write waits for
-type Gate = { written: any, sampled: any, share: number }
+-- one property of a piece the states write, and what was last written to it
+type Gate = { written: any }
 
-const function gate(share: number): Gate
-  return { written = nil, sampled = nil, share = share }
+const function gate(): Gate
+  return { written = nil }
 end
 
--- whether `v` lies more than `step` from `was`: a ratio and a scale relative
--- to `was` on any axis, a number, a tone, a color and a UV in absolute terms
--- on any channel, a switch whenever the two differ
-const function apart(kind: string, v: any, was: any, step: number): boolean
-  if kind == "number" then
-    return math.abs(v - was) > step
-  end
-
-  if kind == "ratio" then
-    return math.abs(v - was) > step * math.max(math.abs(was), SIZE_FLOOR)
-  end
-
-  if kind == "scale" then
-    return math.abs(v.x - was.x) > step * math.max(math.abs(was.x), SIZE_FLOOR)
-      or math.abs(v.y - was.y) > step * math.max(math.abs(was.y), SIZE_FLOOR)
-      or math.abs(v.z - was.z) > step * math.max(math.abs(was.z), SIZE_FLOOR)
-  end
-
-  if kind == "tone" then
-    return math.abs(v.x - was.x) > step or math.abs(v.y - was.y) > step or math.abs(v.z - was.z) > step
-  end
-
-  if kind == "Color3" then
-    return math.abs(v.R - was.R) > step or math.abs(v.G - was.G) > step or math.abs(v.B - was.B) > step
-  end
-
-  if kind == "Vector2" then
-    return math.abs(v.X - was.X) > step or math.abs(v.Y - was.Y) > step
-  end
-
-  return v ~= was
-end
-
--- whether `v` is due a write, as a piece's rows decide one: on the first
--- frame, once it is a step from what was written, and exactly once it holds
--- still or the life is at an end. the first write after the spawn waits the
--- piece's share of a step, every later one a whole step
-const function due(g: Gate, kind: string, v: any, step: number, first: boolean, exact: boolean)
-  if v == nil then
-    return false
-  end
-
-  const was = g.written
-  const held = v == g.sampled
-
-  g.sampled = v
-
-  if not (first or was == nil or apart(kind, v, was, step * g.share) or ((exact or held) and v ~= was)) then
+-- whether `v` is due a write: always on the first frame, after it whenever it
+-- differs from what was last written. a change is never held back until it
+-- is a step wide, which a slow tween over a narrow range drew as a stutter
+const function due(g: Gate, v: any, first: boolean)
+  if v == nil or (not first and v == g.written) then
     return false
   end
 
   g.written = v
-  g.share = if first then g.share else 1
 
   return true
 end
@@ -379,15 +322,14 @@ const function dresser(
   decals: look_common.Decals,
   mesh: SpecialMesh?,
   rest: Vector3,
-  stagger: number,
   rests: { [string]: state_list.DecalState }
 )
   const own = obj:FindFirstChildOfClass("SurfaceAppearance")
   const named: { Named } = {}
 
-  const size, tone, clear, shine = gate(stagger), gate(stagger), gate(stagger), gate(stagger)
-  const material, variant, vertex = gate(stagger), gate(stagger), gate(stagger)
-  const strength, tint, surfaceColor, alpha = gate(stagger), gate(stagger), gate(stagger), gate(stagger)
+  const size, tone, clear, shine = gate(), gate(), gate(), gate()
+  const material, variant, vertex = gate(), gate(), gate()
+  const strength, tint, surfaceColor, alpha = gate(), gate(), gate(), gate()
 
   for _, decal in decals.list do
     -- an animator on the decal's Color3 is the explicit ask, so the states
@@ -408,21 +350,21 @@ const function dresser(
       colors = not (animated ~= nil and animated.Color3),
       base = if rested ~= nil and rested.color ~= nil then rested.color else decal.Color3,
       power = if rested ~= nil and rested.glowStrength ~= nil then rested.glowStrength else 1,
-      color = gate(stagger),
-      transparency = gate(stagger),
-      uvOffset = gate(stagger),
-      uvScale = gate(stagger),
-      rotation = gate(stagger),
-      zIndex = gate(stagger),
-      strength = gate(stagger),
-      tint = gate(stagger),
+      color = gate(),
+      transparency = gate(),
+      uvOffset = gate(),
+      uvScale = gate(),
+      rotation = gate(),
+      zIndex = gate(),
+      strength = gate(),
+      tint = gate(),
       tone = nil,
       by = nil,
       lit = nil,
     })
   end
 
-  const function write(entry: Named, state: state_list.DecalState, first: boolean, exact: boolean)
+  const function write(entry: Named, state: state_list.DecalState, first: boolean)
     const decal = entry.decal
     local c = state.color
 
@@ -442,27 +384,27 @@ const function dresser(
       c = entry.lit
     end
 
-    if entry.colors and due(entry.color, "Color3", c, COLOR_STEP, first, exact) then
+    if entry.colors and due(entry.color, c, first) then
       decal.Color3 = c :: Color3
     end
 
-    if due(entry.transparency, "number", state.transparency, CLEAR_STEP, first, exact) then
+    if due(entry.transparency, state.transparency, first) then
       decal.Transparency = state.transparency :: number
     end
 
-    if due(entry.uvOffset, "Vector2", state.uvOffset, UV_STEP, first, exact) then
+    if due(entry.uvOffset, state.uvOffset, first) then
       decal.UVOffset = state.uvOffset :: Vector2
     end
 
-    if due(entry.uvScale, "Vector2", state.uvScale, UV_STEP, first, exact) then
+    if due(entry.uvScale, state.uvScale, first) then
       decal.UVScale = state.uvScale :: Vector2
     end
 
-    if due(entry.rotation, "number", state.rotation, TURN_STEP, first, exact) then
+    if due(entry.rotation, state.rotation, first) then
       decal.Rotation = state.rotation :: number
     end
 
-    if due(entry.zIndex, "switch", state.zIndex, 0, first, exact) then
+    if due(entry.zIndex, state.zIndex, first) then
       decal.ZIndex = state.zIndex :: number
     end
 
@@ -470,46 +412,44 @@ const function dresser(
       return
     end
 
-    if due(entry.strength, "ratio", state.emissiveStrength, SIZE_STEP, first, exact) then
+    if due(entry.strength, state.emissiveStrength, first) then
       decal.EmissiveStrength = math.max(state.emissiveStrength :: number, 0)
     end
 
-    if due(entry.tint, "Color3", state.emissiveTint, COLOR_STEP, first, exact) then
+    if due(entry.tint, state.emissiveTint, first) then
       decal.EmissiveTint = state.emissiveTint :: Color3
     end
   end
 
-  return function(t: number, first: boolean, over: boolean)
-    const exact = first or over or t <= 0 or t >= 1
-
-    if due(size, "scale", sample.size, SIZE_STEP, first, exact) then
+  return function(_: number, first: boolean)
+    if due(size, sample.size, first) then
       const f = size.written :: vector
       const scaled = Vector3.new(rest.X * f.x, rest.Y * f.y, rest.Z * f.z)
 
       look.scale(scaled, mesh)
     end
 
-    if due(tone, "Color3", sample.color, COLOR_STEP, first, exact) then
+    if due(tone, sample.color, first) then
       obj.Color = sample.color
     end
 
-    if due(clear, "number", sample.transparency, CLEAR_STEP, first, exact) then
+    if due(clear, sample.transparency, first) then
       obj.Transparency = sample.transparency
     end
 
-    if due(shine, "number", sample.reflectance, CLEAR_STEP, first, exact) then
+    if due(shine, sample.reflectance, first) then
       obj.Reflectance = sample.reflectance
     end
 
-    if due(material, "switch", sample.material, 0, first, exact) then
+    if due(material, sample.material, first) then
       wear(obj, sample.material)
     end
 
-    if due(variant, "switch", sample.materialVariant, 0, first, exact) then
+    if due(variant, sample.materialVariant, first) then
       obj.MaterialVariant = sample.materialVariant
     end
 
-    if mesh ~= nil and due(vertex, "tone", sample.vertexColor, COLOR_STEP, first, exact) then
+    if mesh ~= nil and due(vertex, sample.vertexColor, first) then
       const v = sample.vertexColor :: vector
 
       mesh.VertexColor = Vector3.new(v.x, v.y, v.z)
@@ -518,16 +458,16 @@ const function dresser(
     const surface = sample.surface
 
     if surface ~= nil then
-      -- every call is made, so each gate sees this frame's sample
-      const a = due(strength, "ratio", surface.emissiveStrength, SIZE_STEP, first, exact)
-      const b = due(tint, "Color3", surface.emissiveTint, COLOR_STEP, first, exact)
-      const c = due(surfaceColor, "Color3", surface.color, COLOR_STEP, first, exact)
+      -- every call is made, so the glow reads each one's newest value
+      const a = due(strength, surface.emissiveStrength, first)
+      const b = due(tint, surface.emissiveTint, first)
+      const c = due(surfaceColor, surface.color, first)
 
       if a or b or c then
         look.glow(strength.written or 1, tint.written or WHITE, surfaceColor.written or WHITE)
       end
 
-      if own ~= nil and due(alpha, "switch", surface.alphaMode, 0, first, exact) then
+      if own ~= nil and due(alpha, surface.alphaMode, first) then
         const item = Enum.AlphaMode:FromName(surface.alphaMode :: string)
 
         if item ~= nil then
@@ -541,9 +481,9 @@ const function dresser(
 
       -- a Color glow is lit even where no state names its decal
       if state ~= nil then
-        write(entry, state, first, exact)
+        write(entry, state, first)
       elseif entry.glow == "Color" then
-        write(entry, UNSET, first, exact)
+        write(entry, UNSET, first)
       end
     end
   end
@@ -857,68 +797,42 @@ const function piece(
   const meshed = objMesh ~= nil and templateMesh ~= nil
   const rest = if meshed then (templateMesh :: SpecialMesh).Scale else template.Size
 
-  -- the last size, transparency and color written; a value is written only
-  -- once it is far enough from these, and always on the first frame, at an
-  -- end of the curve and as the piece ends
+  -- the last size, transparency and color written: on the first frame each
+  -- is written whatever it is, and after it only when it differs from these
   local writtenSize = rest
   local writtenClear = 0
   local writtenColor = obj.Color
 
-  -- what each channel sampled last frame: one that samples the same again
-  -- has stopped moving, at a key it holds, and is written exact
-  local sampledSize: Vector3? = nil
-  local sampledClear: number? = nil
-  local sampledColor: Color3? = nil
+  -- a piece drew once when its first writes would land, for its rows' look
+  -- and for its states; both draws stay, so every draw after them lands where
+  -- it did
+  if shaped or tinted or not clearFlat then
+    rng:NextNumber()
+  end
 
-  -- the share of a step each channel's first write after the spawn waits
-  -- for, drawn per piece, so the pieces of one emit playing one curve cross
-  -- their steps on different frames; every later write waits a whole step
-  const stagger = if shaped or tinted or not clearFlat then rng:NextNumber() else 1
-
-  local sizeShare = stagger
-  local clearShare = stagger
-  local colorShare = stagger
+  if sample ~= nil then
+    rng:NextNumber()
+  end
 
   -- the piece's size, color and transparency at `t` of its life, each checked
   -- every frame only while it changes over the life
-  const function appear(t: number, first: boolean, over: boolean)
-    const exact = first or over or t <= 0 or t >= 1
-
+  const function appear(t: number, first: boolean)
     if first or shaped then
       const size = sizeAt(t)
       const x, y, z = size[1], size[2], size[3]
       const stretched = orient_common.squash(Vector3.new(rest.X * x, rest.Y * y, rest.Z * z), squashAt(t)[1])
-      const sx, sy, sz = stretched.X, stretched.Y, stretched.Z
 
-      const step = SIZE_STEP * sizeShare
-      const moved = math.abs(sx - writtenSize.X) > step * math.max(math.abs(writtenSize.X), SIZE_FLOOR)
-        or math.abs(sy - writtenSize.Y) > step * math.max(math.abs(writtenSize.Y), SIZE_FLOOR)
-        or math.abs(sz - writtenSize.Z) > step * math.max(math.abs(writtenSize.Z), SIZE_FLOOR)
-      const held = stretched == sampledSize
-
-      sampledSize = stretched
-
-      if first or moved or ((exact or held) and stretched ~= writtenSize) then
+      if first or stretched ~= writtenSize then
         writtenSize = stretched
-        sizeShare = if first then sizeShare else 1
-
         look.scale(stretched, if meshed then objMesh else nil)
       end
     end
 
     if first or not clearFlat then
       const clear = clearAt(t)[1]
-      const held = clear == sampledClear
 
-      sampledClear = clear
-
-      if
-        first
-        or math.abs(clear - writtenClear) > CLEAR_STEP * clearShare
-        or ((exact or held) and clear ~= writtenClear)
-      then
+      if first or clear ~= writtenClear then
         writtenClear = clear
-        clearShare = if first then clearShare else 1
         obj.Transparency = clear
       end
     end
@@ -926,17 +840,8 @@ const function piece(
     if first or tinted then
       const tone = color.keypointsAt(keypoints, t)
 
-      const step = COLOR_STEP * colorShare
-      const moved = math.abs(tone.R - writtenColor.R) > step
-        or math.abs(tone.G - writtenColor.G) > step
-        or math.abs(tone.B - writtenColor.B) > step
-      const held = tone == sampledColor
-
-      sampledColor = tone
-
-      if first or moved or ((exact or held) and tone ~= writtenColor) then
+      if first or tone ~= writtenColor then
         writtenColor = tone
-        colorShare = if first then colorShare else 1
         obj.Color = tone
       end
     end
@@ -944,10 +849,10 @@ const function piece(
 
   -- the states write a stated piece's look, its rows a particle's
   const dress = if sample ~= nil
-    then dresser(obj, sample, look, decals, if meshed then objMesh else nil, rest, rng:NextNumber(), flight.decals)
+    then dresser(obj, sample, look, decals, if meshed then objMesh else nil, rest, flight.decals)
     else appear
 
-  dress(0, true, false)
+  dress(0, true)
 
   -- a lock a modifier drives is read each step on the effect's clock, one a
   -- modifier only draws once for the piece, and one at rest once
@@ -1689,7 +1594,7 @@ const function piece(
 
     const over = not moving or age >= duration
 
-    dress(t, false, over)
+    dress(t, false)
     place()
 
     if over then

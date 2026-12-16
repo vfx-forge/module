@@ -139,8 +139,9 @@ local function piece(
     local lastSizeAlpha = -1
 
     tween.play(scope, curve.new(duration, attrs.PartSizeCurve), function(alpha: number)
-      -- reduce size writes
-      if math.abs(alpha - lastSizeAlpha) < 0.005 then
+      -- only a size the curve holds is skipped: one skipped while it moved
+      -- less than a step stuttered and never landed on End
+      if alpha == lastSizeAlpha then
         return
       end
 

@@ -710,5 +710,34 @@ harness.suite(function()
         end
       end)
     end)
+
+    test("a slow size tween moves the piece on every frame and lands on End", function()
+      staged(function(_, fake)
+        const attributes = { EffectDuration = NumberRange.new(4, 4), DestroyDelay = 1 }
+        const m = model({ goal = Vector3.new(8, 8, 8), attributes = attributes })
+        const env = effects.emit(0, m)
+        const placed = only(fake)
+
+        local last = placed.Size
+        local still = 0
+
+        for _ = 1, 240 do
+          scheduler.frame(1 / 60)
+
+          if placed.Size == last then
+            still += 1
+          end
+
+          last = placed.Size
+        end
+
+        scheduler.frame(1 / 60)
+
+        expect(still).toBe(0)
+        expect(placed.Size).toBe(Vector3.new(8, 8, 8))
+
+        env:Clear()
+      end)
+    end)
   end)
 end)
