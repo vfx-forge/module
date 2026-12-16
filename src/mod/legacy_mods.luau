@@ -171,11 +171,7 @@ local function durationOf(v: any): number?
     return v.Min
   end
 
-  if typeof(v) == "number" then
-    return v
-  end
-
-  return nil
+  return numeric_common.number(v)
 end
 
 -- both legacy child shapes honor a ResetOnFinish attribute and default it to
@@ -332,26 +328,14 @@ end
 -- the clock the tween counts, which the applier honors. carried only when it
 -- does something, so an ordinary child stays a plain tween entry
 local function speedOf(child: Instance): { start: number, finish: number, duration: number, curve: string | buffer }?
-  local startV = attr.get(child, "Speed_Start", nil, true)
-  local finishV = attr.get(child, "Speed_End", nil, true)
-
-  if typeof(startV) ~= "number" then
-    startV = 1
-  end
-
-  if typeof(finishV) ~= "number" then
-    finishV = 1
-  end
+  local startV = numeric_common.number(attr.get(child, "Speed_Start", nil, true)) or 1
+  local finishV = numeric_common.number(attr.get(child, "Speed_End", nil, true)) or 1
 
   if startV == 1 and finishV == 1 then
     return nil
   end
 
-  local duration = attr.get(child, "Speed_Duration", nil, true)
-
-  if typeof(duration) ~= "number" then
-    duration = 0.1
-  end
+  local duration = numeric_common.number(attr.get(child, "Speed_Duration", nil, true)) or 0.1
 
   return {
     start = startV,
@@ -384,9 +368,9 @@ local function entriesOf(child: Instance): { any }
 
   local out = {}
 
-  local emitDelay = attr.get(child, "EmitDelay", nil, true)
+  local emitDelay = numeric_common.number(attr.get(child, "EmitDelay", nil, true))
 
-  if typeof(emitDelay) == "number" and emitDelay > 0 then
+  if emitDelay ~= nil and emitDelay > 0 then
     table.insert(out, { kind = "delay", chain = false, parallel = true, wait = value.lit(emitDelay) })
   end
 

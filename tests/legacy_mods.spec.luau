@@ -290,6 +290,26 @@ harness.suite(function()
     expect(frontier).toBe(3)
   end)
 
+  test("a tween child's timing stored as text reads as the numbers it spells", function()
+    local obj = Instance.new("Part")
+    local child = tweenChild("Transparency")
+    child:SetAttribute("EmitDelay", "0.5")
+    child:SetAttribute("Duration", "2")
+    child:SetAttribute("Speed_Start", "1")
+    child:SetAttribute("Speed_End", "2")
+    child:SetAttribute("Speed_Duration", "0.3")
+    child.Parent = obj
+
+    local queue = legacy_mods.readChildren(obj, "property", "Transparency")
+
+    expect(#queue).toBe(2)
+    expect(queue[1].kind).toBe("delay")
+    expect(queue[1].wait.v).toBe(0.5)
+    expect(queue[2].duration).toBe(2)
+    expect(queue[2].speed.finish).toBe(2)
+    expect(queue[2].speed.duration).toBe(0.3)
+  end)
+
   test("a tween child with no delay has none", function()
     local obj = Instance.new("Part")
     tweenChild("Transparency").Parent = obj

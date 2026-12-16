@@ -2654,6 +2654,26 @@ harness.suite(function()
       built.restore()
     end)
 
+    test("reads an EmitDuration stored as text as the number it spells", function()
+      local built = fresh()
+      registry.register(mesh)
+
+      local timed = looper(true)
+      local open = looper(true)
+
+      timed:SetAttribute("EmitDuration", "0.07500000298023224")
+      open:SetAttribute("EmitDuration", "0")
+
+      local seen = dispatched(function()
+        effects.emit(0, timed)
+        effects.emit(0, open)
+      end)
+
+      expect(seen).toEqual({ timed })
+
+      built.restore()
+    end)
+
     -- a template no loop plays, so the emit is the only way it shows
     test("plays once where no loop may run, tagged and switched on", function()
       local built = fresh()

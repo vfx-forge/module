@@ -30,4 +30,12 @@ function common.usable(v: any): boolean
   return true
 end
 
+-- a finite number, or the one a string attribute spells, as the reader takes
+-- one on a row that is not text; nil for anything else
+function common.number(v: any): number?
+  const n = if type(v) == "string" then tonumber(v) else v
+
+  return if type(n) == "number" and common.finite(n) then n else nil
+end
+
 return common

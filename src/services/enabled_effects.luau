@@ -9,6 +9,7 @@ local emitters = require("@root/emitters")
 local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
+local numeric_common = require("@mod/common/numeric")
 
 local enabled_effects = {}
 
@@ -220,7 +221,9 @@ function enabled_effects.looping(obj: Instance, module: registry.Module?): boole
     return false
   end
 
-  if attr.get(obj, "Enabled", true) ~= true or attr.get(obj, "EmitDuration", 0) > 0 then
+  const window = numeric_common.number(attr.get(obj, "EmitDuration", 0)) or 0
+
+  if attr.get(obj, "Enabled", true) ~= true or window > 0 then
     return false
   end
 
