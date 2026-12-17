@@ -3,6 +3,7 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local emitters = require("@root/emitters")
+const standing = require("@mod/common/standing")
 const enabled_effects = require("@srv/enabled_effects")
 
 local timing_common = require("@mod/common/timing")
@@ -16,10 +17,9 @@ type Run = { stop: (() -> ())?, before: Run?, ended: boolean? }
 -- is never let go
 local RUNS = setmetatable({} :: { [Instance]: { [string]: Run } }, { __mode = "k" })
 
--- the loops and windows a constant animator is playing for, by the token
--- their ticks share: the first tick starts its run and the ticks after it
--- leave it be
-const Standing: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+-- the constant runs up: the first tick of a loop or window starts one, and
+-- the ticks after it leave it be until a row is edited
+const Standing = standing.book()
 
 -- a window's clock runs at the Speed row a built-in has, and the animator has none
 const UNSCALED = table.freeze({
@@ -258,6 +258,10 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
     rule = if attrs.ResetOnFinish then nil else "keep",
     track = timeline,
 
+    -- it writes the place's own instance for as long as it is switched on,
+    -- which the editor's history never sees, nor the value it puts back
+    unrecorded = true,
+
     running = function()
       return enabled_effects.ticking(token)
     end,
@@ -291,21 +295,33 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   local name = attrs.Property
   local target = targetOf(ref, attrs)
 
-  if ctx.constant then
-    local token = scope.emit
+  -- an emit of an enabled animator switches it off; the tick's own emits
+  -- leave it as it is. the api's emit of one its loop plays never gets here
+  -- (enabled_effects.looping): this is a window's, a nested one's, or one no
+  -- loop holds
+  if attrs.Enabled and not ctx.constant then
+    enabled_effects.switch(ref, false)
+  end
 
-    if target == nil or Standing[token] then
+  if ctx.constant then
+    if target == nil then
       return
     end
 
-    local function free()
-      Standing[token] = nil
+    const up = standing.claim(Standing, scope.emit, ref, scope)
+
+    if up == nil then
+      return
     end
 
-    -- a run outlives the tick that starts it, and lets go itself once over
-    local started = false
+    const function free()
+      standing.down(Standing, up)
+    end
 
-    Standing[token] = true
+    -- a run outlives the tick that starts it and lets go itself once over. a
+    -- newer one takes the property over from it as it first writes (take's
+    -- `took`), so the property never goes back for a frame in between
+    local started = false
 
     lifetime.hold(scope, function()
       if not started then
@@ -361,7 +377,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   local cycles, alive = nil, nil
   local repeating = false
 
-  if attrs.Loop and not scope.emit.cut then
+  if attrs.Loop and not attrs.Enabled and not scope.emit.cut then
     local room = if track ~= nil then math.max(track.span - track.reach("end"), 0) else roomOf(ref, scope, attrs)
     local capped = track ~= nil
 

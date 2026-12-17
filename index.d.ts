@@ -314,22 +314,28 @@ export function emitWithDepth(
 
 /**
  * Enable a VFX instance and all its descendants.
- * For ParticleEmitters, ParticleEmitter2Ds and Beams, sets the Enabled property directly.
- * For other instances, sets the "Enabled" attribute, in the attribute cache
- * when the instance's attributes are cached.
- * A lightning, bezier or mesh instance starts emitting at its Rate at once,
- * with or without the ConstantVFX tag; in Studio edit mode it also gets the
- * tag, so the place saves with it.
+ * For ParticleEmitters and ParticleEmitter2Ds, sets the Enabled property directly,
+ * and for a Beam that stores no "Enabled" attribute too.
+ * For other instances, a Beam that stores one included, sets the "Enabled"
+ * attribute, in the attribute cache when the instance's attributes are cached.
+ * A lightning, bezier, mesh, beam or Property Animator instance starts
+ * looping at once, with or without the ConstantVFX tag: the first three emit
+ * at their Rate, a beam keeps a copy up that plays its duration over and
+ * over, and an animator plays its start lane over and over. In Studio edit
+ * mode it also gets the tag, so the place saves with it. Enabling a container
+ * starts every Property Animator under it.
  * @param obj The instance to enable (propagates to descendants)
  */
 export function enable(obj: Instance): void;
 
 /**
  * Disable a VFX instance and all its descendants.
- * For ParticleEmitters, ParticleEmitter2Ds and Beams, sets the Enabled property directly.
- * For other instances, sets the "Enabled" attribute, in the attribute cache
- * when the instance's attributes are cached.
- * A lightning, bezier or mesh instance stops emitting at its Rate. An emit
+ * For ParticleEmitters and ParticleEmitter2Ds, sets the Enabled property directly,
+ * and for a Beam that stores no "Enabled" attribute too.
+ * For other instances, a Beam that stores one included, sets the "Enabled"
+ * attribute, in the attribute cache when the instance's attributes are cached.
+ * A lightning, bezier or mesh instance stops emitting at its Rate; a beam or
+ * a Property Animator plays the cycle it is in out, then its end lanes once. An emit
  * with an EmitDuration still running keeps going. In Studio edit mode the
  * ConstantVFX tag is removed, and a legacy mesh that wore it is marked
  * "Windowed" so a later emit still runs its EmitDuration; in a running game

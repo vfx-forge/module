@@ -8,6 +8,7 @@ const utility = require("@mod/utility")
 const effects = require("@srv/effects")
 const registry = require("@mod/registry")
 const fake_pool = require("@tests/fake_pool")
+const standing = require("@mod/common/standing")
 const enabled_effects = require("@srv/enabled_effects")
 const test, expect = harness.test, harness.expect
 
@@ -40,6 +41,18 @@ const function expectNear(label: string, got: number, want: number)
   expect(`{label}: {near(got, want)} {got}`).toBe(`{label}: true {got}`)
 end
 
+-- what each instance's standing run watches, which lune never fires: a spec
+-- calls `edit` with the row it changed
+const watching: { [Instance]: { (name: string, attribute: boolean) -> () } } = {}
+
+const function edit(obj: Instance, name: string, v: any)
+  attr.set(obj, name, v)
+
+  for _, fn in watching[obj] or {} do
+    fn(name, true)
+  end
+end
+
 -- the beam and the animator registered on the effects service, a fake pool and
 -- the passive loops started in Studio's edit mode, where every instance sits
 -- where a loop may run. put back once `body` ends
@@ -47,7 +60,17 @@ const function staged(body: (fake: fake_pool.Fake) -> ())
   const protect = utility.protectParent
   const constructor = Instance
   const placed, moved = enabled_effects.placed, enabled_effects.moved
+  const watch = standing.engine.watch
   const scope = {}
+
+  table.clear(watching)
+
+  standing.engine.watch = function(obj: Instance, fn: (name: string, attribute: boolean) -> ())
+    watching[obj] = watching[obj] or {}
+    table.insert(watching[obj], fn)
+
+    return {}
+  end
 
   registry.clear()
   registry.configure({ query = harness.query })
@@ -79,6 +102,7 @@ const function staged(body: (fake: fake_pool.Fake) -> ())
   registry.clear()
   utility.protectParent = protect
   enabled_effects.placed, enabled_effects.moved = placed, moved
+  standing.engine.watch = watch
 
   -- selene: allow(unscoped_variables, incorrect_standard_library_use)
   Instance = constructor
@@ -277,6 +301,125 @@ harness.suite(function()
         expect(env.Finished:getStatus()).toBe("Resolved")
       end)
     end)
+    test("switched off inside its first cycle, plays that cycle out first", function()
+      staged(function(fake)
+        const b = beamOf()
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const copy = shown(fake, b)
+
+        run(0.3)
+        enabled_effects.switch(b, false)
+
+        run(0.4)
+        expectNear("cycle", copy.Width0, 1.4)
+
+        -- past 0.75 s the end lane falls as the timeline runs on
+        run(0.1)
+        expectNear("tail", copy.Width0, 1.6)
+        expectNear("falling", copy.Width1, 0.8)
+
+        run(0.1)
+        expectNear("tail", copy.Width0, 1.8)
+        expectNear("falling", copy.Width1, 0.4)
+
+        run(0.3)
+        expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
+
+    test("an emit with a Duration of an enabled beam switches it off and keeps one copy up", function()
+      staged(function(fake)
+        const b = beamOf({ EmitDuration = 1 })
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+        run(0.3)
+
+        const env = effects.emit(0, b)
+
+        expect(attr.get(b, "Enabled", true)).toBe(false)
+
+        -- the window's copy takes over from the loop's at once
+        const copy = shown(fake, b)
+
+        expectNear("start", copy.Width0, 0)
+
+        for i = 1, 7 do
+          harness.render(FRAME)
+          expect(#copies(fake, b)).toBe(1)
+          expectNear(`frame {i}`, copy.Width0, i * 0.2)
+        end
+
+        -- the window shuts a second in: its cycle runs out at 1.5 s, then the end lanes
+        run(1.2)
+        expect(#copies(fake, b)).toBe(0)
+        expect(env.Finished:getStatus()).toBe("Resolved")
+      end)
+    end)
+
+    test("switched on again while its last cycle runs out, puts one beam up in its place", function()
+      staged(function(fake)
+        const b = beamOf()
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const first = shown(fake, b)
+
+        run(0.3)
+        enabled_effects.switch(b, false)
+        run(0.2)
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const again = shown(fake, b)
+
+        expect(again ~= first).toBe(true)
+        expectNear("start", again.Width0, 0)
+
+        run(1)
+        expect(#copies(fake, b)).toBe(1)
+
+        enabled_effects.switch(b, false)
+        run(2)
+        expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
+
+    test("a row edited while it is up is taken up at the loop's next tick", function()
+      staged(function(fake)
+        const b = beamOf()
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const before = shown(fake, b)
+
+        run(0.5)
+        edit(
+          b,
+          mods.attrName("property", "Width0"),
+          frame.frame(codec.encode({ lanes = { start = { tween(0, 4, 1) } } }))
+        )
+        run(0.3)
+
+        const copy = shown(fake, b)
+
+        expect(copy ~= before).toBe(true)
+
+        const was = copy.Width0
+
+        run(0.2)
+        expectNear("the edited lane", copy.Width0 - was, 0.8)
+
+        enabled_effects.switch(b, false)
+        run(2)
+        expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
   end)
 
   harness.describe("a constant Property Animator", function()
@@ -359,6 +502,62 @@ harness.suite(function()
         run(1)
         expectNear("rest", part.Transparency, REST)
         expect(env.Finished:getStatus()).toBe("Resolved")
+      end)
+    end)
+
+    test("an emit with a Duration of an enabled animator switches it off and plays one run", function()
+      staged(function()
+        const part, held = animated({ EmitDuration = 0.5 })
+
+        enabled_effects.switch(held, true)
+        run(0.5)
+
+        effects.emit(0, held)
+
+        expect(attr.get(held, "Enabled", true)).toBe(false)
+
+        const seen = {}
+
+        for _ = 1, 9 do
+          harness.render(FRAME)
+          table.insert(seen, part.Transparency)
+        end
+
+        -- the window's run from the start, never handed back to the loop's
+        for i, v in seen do
+          expectNear(`frame {i}`, v, i * 0.1)
+        end
+
+        run(1)
+        expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
+    test("a lane edited while it is up is taken up at the loop's next tick", function()
+      staged(function()
+        const part, held = animated()
+
+        enabled_effects.switch(held, true)
+        run(0.6)
+
+        lanes(held, "Transparency", { start = { tween(0, 0.5, 1) } })
+        edit(
+          held,
+          mods.attrName("property", "Transparency"),
+          held:GetAttribute(mods.attrName("property", "Transparency"))
+        )
+        run(0.3)
+
+        expect(part.Transparency < 0.2).toBe(true)
+
+        const was = part.Transparency
+
+        run(0.2)
+        expectNear("the edited lane", part.Transparency - was, 0.1)
+
+        enabled_effects.switch(held, false)
+        run(2)
+        expectNear("rest", part.Transparency, REST)
       end)
     end)
   end)

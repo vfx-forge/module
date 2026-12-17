@@ -4,6 +4,7 @@ local clock = require("@mod/clock")
 local guard = require("@mod/guard")
 local logger = require("@mod/logger")
 local scheduler = require("@mod/scheduler")
+local unrecorded = require("@mod/unrecorded")
 local timing_common = require("@mod/common/timing")
 local numeric_common = require("@mod/common/numeric")
 
@@ -140,6 +141,10 @@ export type target = {
 
   -- a guarded host's verdict on writing the property, once the engine gave one
   writable: boolean?,
+
+  -- written outside Studio's history, put back included, once a writer that
+  -- writes unrecorded has joined
+  unrecorded: boolean?,
 }
 
 -- one effect's claim on one target, joined at its first set
@@ -159,6 +164,10 @@ export type writer = {
 
   last: any,
   left: boolean,
+
+  -- writes the editor's history never records, nor the put back after it: a
+  -- loop that writes a place's instance for as long as it is switched on
+  unrecorded: boolean?,
 }
 
 -- what game code reads in place of a target ForgeVFX stops writing while it
@@ -572,11 +581,23 @@ end
 -- not write, since the runtime writes with more rights than whoever named it
 local function put(target: target, v: any)
   if target.source ~= "property" then
+    if target.unrecorded then
+      return (unrecorded.write({ target.obj }, function()
+        attr.set(target.obj, target.name, v)
+      end))
+    end
+
     return (pcall(attr.set, target.obj, target.name, v))
   end
 
   if guard.on and refused(target) then
     return false
+  end
+
+  if target.unrecorded then
+    return (unrecorded.write({ target.obj }, function()
+      writeProperty(target.obj, target.name, v)
+    end))
   end
 
   return (pcall(writeProperty, target.obj, target.name, v))
@@ -621,6 +642,7 @@ local function targetOf(obj: any, source: string, name: string, make: boolean): 
       identity = nil,
       destroying = nil,
       writable = nil,
+      unrecorded = nil,
     }
 
     names[name] = target
@@ -804,6 +826,10 @@ local function join(w: writer): target
   end
 
   joined += 1
+
+  if w.unrecorded then
+    target.unrecorded = true
+  end
 
   w.target = target
   w.order = joined

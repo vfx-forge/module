@@ -1,6 +1,5 @@
-local RunService = game:GetService("RunService")
-
 local logger = require("@mod/logger")
+const unrecorded = require("@mod/unrecorded")
 
 -- what one frame's shake changed on a target, to put back once the frame is
 -- drawn: the frame the target stood at, the frame it read back after the
@@ -20,48 +19,9 @@ const shake_target = {}
 -- every target holding a shake right now, from its write until the next undo
 const placed: { [Instance]: Placed } = {}
 
--- the child of a service `inst` stands in, nil outside the place
-const function rootOf(inst: Instance): Instance?
-  local at = inst
-
-  while true do
-    const parent = at.Parent
-
-    if parent == nil or parent == game then
-      return nil
-    end
-
-    if parent.Parent == game then
-      return at
-    end
-
-    at = parent
-  end
-end
-
--- `write` run with every place child it writes in not Archivable: Studio's
--- history records no write made under an instance that is not Archivable, so
--- an editor preview leaves no undo step and nothing of its own to fold into
--- the next one. a running game has no history to keep out of
+-- `write` run quietly: a shake in the editor leaves Studio's history alone
 const function quietly(within: { Instance }, write: () -> ())
-  const flipped: { Instance } = {}
-
-  if not RunService:IsRunning() then
-    for _, inst in within do
-      const root = rootOf(inst)
-
-      if root ~= nil and root.Archivable then
-        root.Archivable = false
-        table.insert(flipped, root)
-      end
-    end
-  end
-
-  const ok, err = pcall(write)
-
-  for _, root in flipped do
-    root.Archivable = true
-  end
+  const ok, err = unrecorded.write(within, write)
 
   if not ok then
     logger.warn(`a shake could not move its target: {err}`)

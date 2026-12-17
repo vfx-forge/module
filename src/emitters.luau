@@ -173,6 +173,9 @@ export type DriveOpts = {
   -- start lane plays over and over with no count, and once it answers false
   -- the cycle playing then runs out and the row plays on to its span once
   running: (() -> boolean)?,
+
+  -- written where the editor's history never sees, the put back included
+  unrecorded: boolean?,
 }
 
 -- an effect gives its pool takes back among its cleanups and a plain holder
@@ -274,6 +277,8 @@ local function drive(
     -- joined at its first write and let go with the driver, so a clear puts
     -- the target back too
     local writer = lifetime.write(driver, target, source, name, rule, start)
+
+    writer.unrecorded = opts ~= nil and opts.unrecorded == true
 
     local length = if running ~= nil
       then math.huge

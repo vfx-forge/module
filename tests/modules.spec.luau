@@ -163,8 +163,13 @@ harness.suite(function()
       expect(count).toBe(#MODULES)
     end)
 
-    test("only the five constant modules may be ticked", function()
+    test("only the six constant modules may be ticked", function()
       loadAll()
+
+      -- the animator sits apart from the list, whose scene holds no animator
+      if registry.get("animator") == nil then
+        registry.register(require("@vfx/animator"))
+      end
 
       local constant = {}
 
@@ -176,7 +181,7 @@ harness.suite(function()
 
       table.sort(constant)
 
-      expect(constant).toEqual({ "beam", "bezier", "forge_mesh", "lightning", "mesh" })
+      expect(constant).toEqual({ "animator", "beam", "bezier", "forge_mesh", "lightning", "mesh" })
     end)
 
     test("no layout offers a button for the ConstantVFX tag", function()

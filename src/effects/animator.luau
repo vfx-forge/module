@@ -14,8 +14,8 @@ const function constant(_, attrs: any): boolean
   return attrs.Enabled == true or (type(duration) == "number" and duration > 0)
 end
 
-const function noLoop(_, attrs: any)
-  return not attrs.Loop or constant(_, attrs)
+const function noLoop(ctx: any, attrs: any)
+  return not attrs.Loop or constant(ctx, attrs)
 end
 
 local animator = {}

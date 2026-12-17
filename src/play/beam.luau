@@ -5,15 +5,16 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local adapters = require("@mod/adapters")
 local lifetime = require("@mod/lifetime")
+const standing = require("@mod/common/standing")
 const flipbook_rows = require("@mod/common/flipbook_rows")
 
 local pool = require("@srv/pool")
 local containers = require("@srv/containers")
 const enabled_effects = require("@srv/enabled_effects")
 
--- the loops and windows a constant beam is up for, by the token their ticks
--- share: the first tick puts one up and the ticks after it leave it be
-const Standing: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+-- the constant beams up: the first tick of a loop or window puts one up, and
+-- the ticks after it leave it be until a row is edited
+const Standing = standing.book()
 
 -- a transparency under a TransparencyScale: below 1 toward opaque, above it
 -- toward clear, by how far the scale is from 1
@@ -187,22 +188,34 @@ end
 local play = {}
 
 function play.emit(ctx: reader.Ctx, attrs: any, props: any)
-  local ref = ctx.ref :: Beam
-  local scope = ctx.scope
-  local duration = ctx.duration :: number
+  const ref = ctx.ref :: Beam
+  const scope = ctx.scope
+  const duration = ctx.duration :: number
 
   const constant = ctx.constant == true
   const token = scope.emit
 
+  -- an emit of an enabled beam switches it off; the tick's own emits leave
+  -- it as it is. the api's emit of one its loop plays never gets here
+  -- (enabled_effects.looping): this is a window's, a nested one's, or one no
+  -- loop holds
+  if attrs.Enabled and not constant then
+    enabled_effects.switch(ref, false)
+  end
+
   if constant then
-    if Standing[token] then
+    const up = standing.claim(Standing, token, ref, scope)
+
+    if up == nil then
       return
     end
 
-    Standing[token] = true
+    up.stop = function()
+      lifetime.kill(scope)
+    end
 
     lifetime.hold(scope, function()
-      Standing[token] = nil
+      standing.down(Standing, up)
     end)
   end
 
@@ -473,8 +486,9 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
     return enabled_effects.ticking(token)
   end
 
-  const frames = lifetime.join(scope)
-  const flipbookDuration = if constant
+  -- a constant beam waits for its flipbook to finish its own cycle
+  const frames = if constant then lifetime.join(scope) else nil
+  const flipbookDuration = if frames ~= nil
     then flipbook_rows.run(scope, ref, attrs, duration, setTexture, running, lifetime.add(frames))
     else flipbook_rows.play(scope, ref, attrs, duration, setTexture)
 
@@ -484,7 +498,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   bind(attrs.TextureOffset, setTexOffset)
 
   -- a Speed resting at 0 for good ends the beam rather than holding it
-  if constant then
+  if frames ~= nil then
     tween.cycle(scope, cycleOf(bound, duration), duration, running, function(at: number)
       for _, entry in bound do
         entry[2](entry[1].at(at))
