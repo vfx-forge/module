@@ -4,7 +4,8 @@ local attr = require("@mod/attributes")
 -- the instance's attributes as the run started from them, `edited` is set
 -- once one of them or a property changes, `displaced` once a newer run of
 -- the same instance took over, and `stop` ends the run at once. `watching`
--- is the watch on the instance, which lasts as long as the run
+-- is the watch on the instance, which lasts as long as the run, and `run`
+-- what the module keeps of what the run drives
 export type Up = {
   token: any,
   obj: Instance,
@@ -13,6 +14,7 @@ export type Up = {
   displaced: boolean,
   stop: (() -> ())?,
   watching: { any },
+  run: any?,
 }
 
 -- the runs of one module: by the token their ticks share, and by instance. a

@@ -189,9 +189,12 @@ play.engine = {
 -- a constant run: the start lane over and over while its loop or window runs,
 -- then to the end of the cycle playing and the end lane once, chained from
 -- where the start lane ends. with no host to fill, a start lane entry naming
--- no duration runs a second, as one with no host does. answers whether a run
--- started, and `after` is called once one is over
-local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after: () -> ()): boolean
+-- no duration runs a second, as one with no host does. its start lane is
+-- built again as each cycle begins, so its randomizers draw per cycle as one
+-- emit's would; the cycle keeps the length the first build gave it. answers
+-- whether a run started, and `after` is called once one is over. `up` learns
+-- what the run drives and how to stop it
+local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after: () -> (), up: standing.Up): boolean
   local ref = ctx.ref
   local scope = ctx.scope
   local name = attrs.Property
@@ -235,9 +238,12 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
 
   local random = lifetime.random(scope)
   local stated = { value = if ok then current else nil }
-  local head = if start ~= nil
-    then mods.build(ref, "property", name, nil, 1, nil, { start = start }, framed, stated, nil, random)
-    else nil
+
+  const function build(): any
+    return mods.build(ref, "property", name, nil, 1, nil, { start = start }, framed, stated, nil, random)
+  end
+
+  local head = if start ~= nil then build() else nil
   local tail = if finish ~= nil
     then mods.build(ref, "property", name, nil, 0, nil, { ["end"] = finish }, framed, stated, nil, random)
     else nil
@@ -245,9 +251,18 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
   local cycle = if head ~= nil then head.reach("start") else 0
   local reach = if tail ~= nil then tail.reach("end") else 0
 
+  -- the timeline only ever goes back where a cycle wraps
+  local last = 0
+
   -- where the run stands on the timeline the driver plays: the start lane up
   -- to `cycle`, and past it the end lane over where the start lane ends
   local function at(t: number): any
+    if head ~= nil and t < last then
+      head = build()
+    end
+
+    last = t
+
     local held = if head ~= nil then head.at(math.min(t, cycle)) else stated.value
 
     if t <= cycle or tail == nil then
@@ -265,7 +280,19 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
     end,
   }
 
-  local handle = take(target, name, scope, start or {}, {
+  local handle: Run
+
+  up.run = {
+    target = target,
+    name = name,
+    stop = function()
+      if handle.stop ~= nil then
+        handle.stop()
+      end
+    end,
+  }
+
+  handle = take(target, name, scope, start or {}, {
     rule = if attrs.ResetOnFinish then nil else "keep",
     track = timeline,
 
@@ -315,10 +342,9 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   end
 
   if ctx.constant then
-    if target == nil then
-      return
-    end
-
+    -- the run this one replaces, an edited one of the same loop or another
+    -- loop's
+    const replaced = Standing.instances[ref]
     const up = standing.claim(Standing, scope.emit, ref)
 
     if up == nil then
@@ -340,7 +366,17 @@ function play.emit(ctx: reader.Ctx, attrs: any)
       end
     end)
 
-    started = constantRun(ctx, attrs, target, free)
+    started = target ~= nil and constantRun(ctx, attrs, target :: Instance, free, up)
+
+    -- one on the same target and property hands it over as this run first
+    -- writes (take's `took`), so it never goes back for a frame. any other
+    -- is stopped here: an edit of the Property or Target row, or of the
+    -- lanes down to none, would leave it looping beside this one
+    const old = if replaced ~= nil and replaced ~= up then replaced.run else nil
+
+    if old ~= nil and not (started and old.target == target and old.name == attrs.Property) then
+      old.stop()
+    end
 
     return
   end

@@ -813,6 +813,110 @@ harness.suite(function()
       end)
     end)
 
+    test("its Property edited while it is up, animates only the new one and puts the old one back", function()
+      staged(function()
+        const part, held = animated()
+
+        part.Reflectance = 0
+        lanes(held, "Reflectance", { start = { tween(0, 1, 1) } })
+        attr.cache(held)
+
+        enabled_effects.switch(held, true)
+        run(0.6)
+        expect(part.Transparency > REST).toBe(true)
+
+        edit(held, "Property", "Reflectance")
+        run(0.4)
+
+        expectNear("the old property at rest", part.Transparency, REST)
+        expect(part.Reflectance > 0).toBe(true)
+
+        -- and it stays there while the new one goes round
+        const seen = part.Reflectance
+
+        run(0.3)
+        expectNear("still at rest", part.Transparency, REST)
+        expect(part.Reflectance ~= seen).toBe(true)
+
+        enabled_effects.switch(held, false)
+        run(3)
+        expectNear("rest", part.Reflectance, 0)
+        expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
+    test("its lanes cleared while it is up, ends the run that was playing", function()
+      staged(function()
+        const part, held = animated()
+
+        enabled_effects.switch(held, true)
+        run(0.6)
+        expect(part.Transparency > REST).toBe(true)
+
+        edit(held, mods.attrName("property", "Transparency"), nil)
+        run(0.4)
+        expectNear("back at rest", part.Transparency, REST)
+
+        run(1)
+        expectNear("still at rest", part.Transparency, REST)
+
+        enabled_effects.switch(held, false)
+        run(1)
+        expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
+    test("draws its start lane's randomizers again each cycle", function()
+      staged(function()
+        const part, held = animated()
+
+        -- a start drawn between 0 and 0.5 each cycle, then up to 1. written
+        -- through the cache, which the instance already sits in
+        attr.set(
+          held,
+          mods.attrName("property", "Transparency"),
+          frame.frame(codec.encode({
+            lanes = {
+              start = {
+                {
+                  kind = "tween",
+                  chain = false,
+                  duration = 1,
+                  start = value.draw(0, 0.5),
+                  finish = value.lit(1),
+                },
+              },
+            },
+          }))
+        )
+
+        enabled_effects.switch(held, true, { seed = 7 })
+
+        -- one draw for the run puts every value on one line, read at the
+        -- eleven tenths a cycle has: more than that means cycles drew again
+        harness.render(FRAME)
+
+        const distinct: { [number]: true } = {}
+        local count = 0
+
+        for _ = 1, 40 do
+          harness.render(FRAME)
+
+          const key = math.round(part.Transparency * 1000)
+
+          if distinct[key] == nil then
+            distinct[key] = true
+            count += 1
+          end
+        end
+
+        expect(count > 11).toBe(true)
+
+        enabled_effects.switch(held, false)
+        run(3)
+      end)
+    end)
+
     test("overlapping Duration emits leave nothing in its book once all have ended", function()
       staged(function()
         const _, held = animated({ EmitDuration = 1 })
