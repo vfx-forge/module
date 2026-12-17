@@ -1059,6 +1059,51 @@ harness.suite(function()
       end)
     end)
 
+    test("a drawn cycle shorter than a frame never shows its end lane while it runs", function()
+      staged(function()
+        const part, held = animated()
+
+        -- cycles drawn down to a sliver of a frame, and an end lane far
+        -- above anything the start lane reaches
+        attr.set(
+          held,
+          mods.attrName("property", "Transparency"),
+          frame.frame(codec.encode({
+            lanes = {
+              start = {
+                {
+                  kind = "tween",
+                  chain = false,
+                  duration = 0.005,
+                  durationMax = 0.3,
+                  start = value.lit(0),
+                  finish = value.lit(1),
+                },
+              },
+              ["end"] = { tween(nil, 50, 0.5) },
+            },
+          }))
+        )
+
+        enabled_effects.switch(held, true, { seed = 3 })
+
+        local stray = 0
+
+        for _ = 1, 400 do
+          harness.render(FRAME)
+
+          if part.Transparency > 1 + EPSILON then
+            stray += 1
+          end
+        end
+
+        expect(stray).toBe(0)
+
+        enabled_effects.switch(held, false)
+        run(3)
+      end)
+    end)
+
     test("with nothing to run, claims once and not again each tick until a row is edited", function()
       staged(function()
         const part, held = animated()

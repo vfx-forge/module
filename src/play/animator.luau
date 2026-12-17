@@ -310,7 +310,9 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
 
       advance(elapsed)
 
-      return if cycle > 0 then elapsed - begun else 0, false
+      -- a frame's overshoot past the wrap can outlast a cycle drawn short,
+      -- which holds its finish rather than show the end lane for a frame
+      return if cycle > 0 then math.min(elapsed - begun, cycle) else 0, false
     end,
   }
 
