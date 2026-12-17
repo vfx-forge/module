@@ -977,6 +977,88 @@ harness.suite(function()
       end)
     end)
 
+    test("plays each cycle for as long as its own drawn duration, to its finish", function()
+      staged(function()
+        const part, held = animated()
+
+        -- 0 to 1 over a duration drawn between 0.5 and 1.5 s each cycle
+        attr.set(
+          held,
+          mods.attrName("property", "Transparency"),
+          frame.frame(codec.encode({
+            lanes = {
+              start = {
+                {
+                  kind = "tween",
+                  chain = false,
+                  duration = 0.5,
+                  durationMax = 1.5,
+                  start = value.lit(0),
+                  finish = value.lit(1),
+                },
+              },
+            },
+          }))
+        )
+
+        enabled_effects.switch(held, true, { seed = 3 })
+        harness.render(FRAME)
+
+        -- each cycle's samples, split where the value goes back
+        const cycles: { { number } } = { {} }
+
+        for _ = 1, 100 do
+          harness.render(FRAME)
+
+          const current = cycles[#cycles]
+          const v = part.Transparency
+
+          if #current > 0 and v < current[#current] then
+            table.insert(cycles, { v })
+          else
+            table.insert(current, v)
+          end
+        end
+
+        -- the first and the last may be cut by where the sampling began and
+        -- ended; every whole one climbs one step a frame and wraps within a
+        -- step of its finish, neither cut short nor held there
+        expect(#cycles >= 6).toBe(true)
+
+        const steps: { [number]: true } = {}
+        local kinds = 0
+
+        for c = 2, #cycles - 1 do
+          const samples = cycles[c]
+          const step = samples[3] - samples[2]
+
+          for k = 3, #samples do
+            expectNear(`cycle {c} step {k}`, samples[k] - samples[k - 1], step)
+          end
+
+          const reached = samples[#samples] + step
+
+          expect(`cycle {c} ran to its finish: {reached >= 1 - EPSILON} {reached}`).toBe(
+            `cycle {c} ran to its finish: true {reached}`
+          )
+
+          const key = math.round(step * 1000)
+
+          if steps[key] == nil then
+            steps[key] = true
+            kinds += 1
+          end
+        end
+
+        -- and the draws gave the cycles more than one length
+        expect(kinds > 1).toBe(true)
+
+        enabled_effects.switch(held, false)
+        run(3)
+        expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
     test("overlapping Duration emits leave nothing in its book once all have ended", function()
       staged(function()
         const _, held = animated({ EmitDuration = 1 })

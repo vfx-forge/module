@@ -191,7 +191,8 @@ play.engine = {
 -- where the start lane ends. with no host to fill, a start lane entry naming
 -- no duration runs a second, as one with no host does. its start lane is
 -- built again as each cycle begins, so its randomizers draw per cycle as one
--- emit's would; the cycle keeps the length the first build gave it. answers
+-- emit's would, its drawn durations and waits too: each cycle lasts as long
+-- as its own build reaches. answers
 -- whether a run started, and `after` is called once one is over. `up` learns
 -- what the run drives and how to stop it
 local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after: () -> (), up: standing.Up): boolean
@@ -251,18 +252,25 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
   local cycle = if head ~= nil then head.reach("start") else 0
   local reach = if tail ~= nil then tail.reach("end") else 0
 
-  -- the timeline only ever goes back where a cycle wraps
-  local last = 0
+  -- where the cycle playing began on the driver's clock
+  local begun = 0
+
+  -- the next cycle, once the one playing is out. a cycle shorter than a
+  -- frame is built again once a frame at most, the cycles the frame skipped
+  -- counted at the length of the one that played
+  local function advance(elapsed: number)
+    if head == nil or not (cycle > 0) or elapsed - begun < cycle then
+      return
+    end
+
+    begun += cycle * math.floor((elapsed - begun) / cycle)
+    head = build()
+    cycle = head.reach("start")
+  end
 
   -- where the run stands on the timeline the driver plays: the start lane up
   -- to `cycle`, and past it the end lane over where the start lane ends
   local function at(t: number): any
-    if head ~= nil and t < last then
-      head = build()
-    end
-
-    last = t
-
     local held = if head ~= nil then head.at(math.min(t, cycle)) else stated.value
 
     if t <= cycle or tail == nil then
@@ -277,6 +285,32 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
     span = cycle + reach,
     reach = function(lane: string): number
       return if lane == "start" then cycle else 0
+    end,
+  }
+
+  local wraps = {
+    -- a switch off on the very start of a cycle after the first ends there,
+    -- and a run with no start lane goes to its end lane at once
+    ends = function(elapsed: number): number
+      advance(elapsed)
+
+      if not (cycle > 0) or (elapsed == begun and begun > 0) then
+        return elapsed
+      end
+
+      return begun + cycle
+    end,
+
+    cycled = function(elapsed: number, last: number?): (number, boolean)
+      if last ~= nil and elapsed >= last then
+        const t = cycle + (elapsed - last)
+
+        return t, t >= cycle + reach
+      end
+
+      advance(elapsed)
+
+      return if cycle > 0 then elapsed - begun else 0, false
     end,
   }
 
@@ -295,6 +329,7 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
   handle = take(target, name, scope, start or {}, {
     rule = if attrs.ResetOnFinish then nil else "keep",
     track = timeline,
+    wraps = wraps,
 
     -- it writes the place's own instance for as long as it is switched on,
     -- which the editor's history never sees, nor the value it puts back

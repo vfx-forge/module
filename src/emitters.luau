@@ -145,6 +145,15 @@ export type DriveOpts = {
   -- start lane alone
   track: mods.Track?,
 
+  -- a `running` run's own cycles, for one whose cycles differ in length:
+  -- `ends` answers where the cycle playing at `elapsed` ends, and `cycled`
+  -- where `elapsed` stands on the track and whether the run is over, past
+  -- `last`, the end of the cycle the switch off came in
+  wraps: {
+    ends: (elapsed: number) -> number,
+    cycled: (elapsed: number, last: number?) -> (number, boolean),
+  }?,
+
   -- called once, when the driver has written its first value
   took: (() -> ())?,
 
@@ -247,6 +256,7 @@ local function drive(
   const cycles = if opts ~= nil and opts.cycles ~= nil then opts.cycles(cycle) else 1
   const looped = cycle * cycles
   const running = if opts ~= nil then opts.running else nil
+  const wraps = if running ~= nil and opts ~= nil then opts.wraps else nil
 
   -- a run with no cycle to end still asks after its target every second
   const period = if cycle > 0 then cycle else 1
@@ -395,7 +405,7 @@ local function drive(
       elapsed = math.clamp(elapsed + moved, 0, math.max(length, 0.001))
 
       if running ~= nil and last == nil and not running() then
-        last = timing_common.cycleEnd(elapsed, cycle)
+        last = if wraps ~= nil then wraps.ends(elapsed) else timing_common.cycleEnd(elapsed, cycle)
       end
 
       if alive ~= nil and elapsed // period ~= turns then
@@ -408,9 +418,13 @@ local function drive(
       end
 
       local at = elapsed
+      local over = false
 
-      if running ~= nil then
+      if wraps ~= nil then
+        at, over = wraps.cycled(elapsed, last)
+      elseif running ~= nil then
         at = timing_common.cycled(elapsed, cycle, last)
+        over = last ~= nil and at >= span
       elseif cycles > 1 then
         at = played(elapsed)
       end
@@ -420,7 +434,7 @@ local function drive(
         return
       end
 
-      finished = if running ~= nil then last ~= nil and at >= span else timing_common.done(elapsed, length)
+      finished = if running ~= nil then over else timing_common.done(elapsed, length)
     end)
 
     if opts ~= nil and opts.handle ~= nil then
