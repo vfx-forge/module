@@ -2,8 +2,10 @@ local RunService = game:GetService("RunService")
 
 const logger = require("@mod/logger")
 
--- the roots that refused a flip, warned of once each
+-- the roots that refused a flip, and those that refused it back, warned of
+-- once each
 const REFUSED: { [Instance]: true } = setmetatable({}, { __mode = "k" }) :: any
+const UNRESTORED: { [Instance]: true } = setmetatable({}, { __mode = "k" }) :: any
 
 const unrecorded = {}
 
@@ -66,10 +68,17 @@ function unrecorded.write(within: { Instance }, write: () -> ()): (boolean, any)
 
   const ok, err = pcall(write)
 
+  -- a root left unarchivable drops out of the next save, so a refused put
+  -- back is warned of too
   for _, root in flipped do
-    pcall(function()
+    const restored, why = pcall(function()
       root.Archivable = true
     end)
+
+    if not restored and UNRESTORED[root] == nil then
+      UNRESTORED[root] = true
+      logger.warn(`{root:GetFullName()} refused Archivable back, so it may be left out of the next save: {why}`)
+    end
   end
 
   return ok, err
