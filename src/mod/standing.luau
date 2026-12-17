@@ -1,10 +1,10 @@
 local attr = require("@mod/attributes")
-local lifetime = require("@mod/lifetime")
 
 -- a constant run kept up across the ticks of its loop or window. `rows` are
 -- the instance's attributes as the run started from them, `edited` is set
 -- once one of them or a property changes, `displaced` once a newer run of
--- the same instance took over, and `stop` ends the run at once
+-- the same instance took over, and `stop` ends the run at once. `watching`
+-- is the watch on the instance, which lasts as long as the run
 export type Up = {
   token: any,
   obj: Instance,
@@ -12,15 +12,24 @@ export type Up = {
   edited: boolean,
   displaced: boolean,
   stop: (() -> ())?,
+  watching: { any },
 }
 
--- the runs of one module: by the token their ticks share, and by instance
+-- the runs of one module: by the token their ticks share, and by instance. a
+-- token whose run another took over from holds DISPLACED for as long as its
+-- loop ticks, so those ticks leave the newer run be. `ticking` answers whether
+-- a token's loop or window still starts ticks
 export type Book = {
-  tokens: { [any]: Up },
+  tokens: { [any]: any },
   instances: { [Instance]: Up },
+  ticking: (token: any) -> boolean,
 }
 
 const standing = {}
+
+-- the mark of a displaced token: nothing of the token's, which a weak key
+-- whose value reaches it would never let go
+const DISPLACED = table.freeze({})
 
 -- what changes with no row edited: the switch itself, and what moving,
 -- naming or writing an instance unrecorded touches
@@ -49,21 +58,32 @@ const function same(a: any, b: any): boolean
   return a == b
 end
 
-function standing.book(): Book
+function standing.book(ticking: (token: any) -> boolean): Book
   return {
     tokens = setmetatable({}, { __mode = "k" }) :: any,
     instances = setmetatable({}, { __mode = "k" }) :: any,
+    ticking = ticking,
   }
+end
+
+-- every displaced token whose loop starts no more ticks, gone
+const function sweep(book: Book)
+  for token, held in book.tokens do
+    if held == DISPLACED and not book.ticking(token) then
+      book.tokens[token] = nil
+    end
+  end
 end
 
 -- the run a tick of `token` starts on `obj`, nil when it starts none: its
 -- own run is up and nothing was edited, or a newer run of `obj` took over
 -- from it. a run started here takes over from the one `obj` has up, edited
--- or another loop's, which is stopped where it is. the watch goes with `scope`
-function standing.claim(book: Book, token: any, obj: Instance, scope: any): Up?
+-- or another loop's, which is stopped where it is. its watch lasts until
+-- standing.down, which every run calls once it is over
+function standing.claim(book: Book, token: any, obj: Instance): Up?
   const held = book.tokens[token]
 
-  if held ~= nil and (held.displaced or not held.edited) then
+  if held == DISPLACED or (held ~= nil and not (held :: Up).edited) then
     return nil
   end
 
@@ -71,6 +91,10 @@ function standing.claim(book: Book, token: any, obj: Instance, scope: any): Up?
 
   if before ~= nil then
     before.displaced = before.token ~= token
+
+    if before.displaced then
+      book.tokens[before.token] = DISPLACED
+    end
 
     if before.stop ~= nil then
       before.stop()
@@ -84,12 +108,13 @@ function standing.claim(book: Book, token: any, obj: Instance, scope: any): Up?
     edited = false,
     displaced = false,
     stop = nil,
+    watching = {},
   }
 
   book.tokens[token] = up
   book.instances[obj] = up
 
-  const connections = standing.engine.watch(obj, function(name: string, attribute: boolean)
+  up.watching = standing.engine.watch(obj, function(name: string, attribute: boolean)
     if UNEDITED[name] then
       return
     end
@@ -102,25 +127,29 @@ function standing.claim(book: Book, token: any, obj: Instance, scope: any): Up?
     up.edited = true
   end)
 
-  lifetime.hold(scope, function()
-    for _, connection in connections do
-      connection:Disconnect()
-    end
-  end)
-
   return up
 end
 
--- the run is over. a run another took over from keeps its token's place, so
--- that loop's later ticks leave the newer one be
+-- the run is over: its watch goes, and so does its place in the book, but
+-- for a displaced token's mark, which goes once its loop stops ticking
 function standing.down(book: Book, up: Up)
-  if book.tokens[up.token] == up and not up.displaced then
+  const watching = up.watching
+
+  up.watching = {}
+
+  for _, connection in watching do
+    connection:Disconnect()
+  end
+
+  if book.tokens[up.token] == up then
     book.tokens[up.token] = nil
   end
 
   if book.instances[up.obj] == up then
     book.instances[up.obj] = nil
   end
+
+  sweep(book)
 end
 
 return standing

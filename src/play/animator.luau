@@ -3,7 +3,7 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local emitters = require("@root/emitters")
-const standing = require("@mod/common/standing")
+const standing = require("@mod/standing")
 const enabled_effects = require("@srv/enabled_effects")
 
 local timing_common = require("@mod/common/timing")
@@ -19,7 +19,7 @@ local RUNS = setmetatable({} :: { [Instance]: { [string]: Run } }, { __mode = "k
 
 -- the constant runs up: the first tick of a loop or window starts one, and
 -- the ticks after it leave it be until a row is edited
-const Standing = standing.book()
+const Standing = standing.book(enabled_effects.ticking)
 
 -- a window's clock runs at the Speed row a built-in has, and the animator has none
 const UNSCALED = table.freeze({
@@ -176,6 +176,9 @@ end
 
 local play = {}
 
+-- the runs up, which a spec reads
+play.standing = Standing
+
 -- the engine call, held here so a spec can stand in for it under lune
 play.engine = {
   alive = function(inst: Instance): boolean
@@ -221,6 +224,14 @@ local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after:
   local ok, current = pcall(function()
     return (target :: any)[name]
   end)
+
+  -- a run restarted over one still playing starts from the property's rest,
+  -- not from wherever the run it replaces has it
+  const resting = lifetime.resting(target, "property", name)
+
+  if resting ~= nil then
+    ok, current = true, resting
+  end
 
   local random = lifetime.random(scope)
   local stated = { value = if ok then current else nil }
@@ -308,7 +319,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
       return
     end
 
-    const up = standing.claim(Standing, scope.emit, ref, scope)
+    const up = standing.claim(Standing, scope.emit, ref)
 
     if up == nil then
       return

@@ -9,12 +9,13 @@ const effects = require("@srv/effects")
 const registry = require("@mod/registry")
 const fake_pool = require("@tests/fake_pool")
 const lifetime = require("@mod/lifetime")
-const standing = require("@mod/common/standing")
+const standing = require("@mod/standing")
 const enabled_effects = require("@srv/enabled_effects")
 const test, expect = harness.test, harness.expect
 
 const beam = require("@vfx/beam")
 const animator = require("@vfx/animator")
+const beamPlay = require("@root/play/beam") :: any
 const animatorPlay = require("@root/play/animator") :: any
 
 const NumberRange = harness.datatypes.NumberRange
@@ -70,7 +71,19 @@ const function staged(body: (fake: fake_pool.Fake) -> ())
     watching[obj] = watching[obj] or {}
     table.insert(watching[obj], fn)
 
-    return {}
+    -- a real disconnect, so a watch let go too early misses the edit
+    return {
+      {
+        Disconnect = function()
+          const list = watching[obj]
+          const at = if list ~= nil then table.find(list, fn) else nil
+
+          if at ~= nil then
+            table.remove(list :: { any }, at)
+          end
+        end,
+      },
+    }
   end
 
   registry.clear()
@@ -422,6 +435,25 @@ harness.suite(function()
       end)
     end)
 
+    test("overlapping Duration emits show the newest and leave nothing in its book once all have ended", function()
+      staged(function(fake)
+        const b = beamOf({ EmitDuration = 1 })
+
+        for _ = 1, 5 do
+          effects.emit(0, b)
+          run(0.6)
+
+          -- each window's copy takes over from the one before
+          expect(#copies(fake, b)).toBe(1)
+        end
+
+        run(5)
+        expect(#copies(fake, b)).toBe(0)
+        expect(next(beamPlay.standing.tokens)).toBe(nil)
+        expect(next(beamPlay.standing.instances)).toBe(nil)
+      end)
+    end)
+
     test("plays a modifier on a reflected property over each cycle, from its start each time", function()
       staged(function(fake)
         const b = beamOf()
@@ -752,6 +784,47 @@ harness.suite(function()
         enabled_effects.switch(held, false)
         run(2)
         expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
+    test("restarted by an edit, chains its lane from the rest value, not from the run it replaces", function()
+      staged(function()
+        const part, held = animated()
+
+        enabled_effects.switch(held, true)
+        run(0.8)
+        expect(part.Transparency > 0.6).toBe(true)
+
+        -- a lane with no start of its own runs from the value it is handed
+        lanes(held, "Transparency", { start = { tween(nil, 1, 1) } })
+        edit(
+          held,
+          mods.attrName("property", "Transparency"),
+          held:GetAttribute(mods.attrName("property", "Transparency"))
+        )
+        run(0.3)
+
+        -- a few tenths of the way from the rest to 1
+        expect(part.Transparency > REST and part.Transparency < 0.5).toBe(true)
+
+        enabled_effects.switch(held, false)
+        run(3)
+        expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
+    test("overlapping Duration emits leave nothing in its book once all have ended", function()
+      staged(function()
+        const _, held = animated({ EmitDuration = 1 })
+
+        for _ = 1, 5 do
+          effects.emit(0, held)
+          run(0.6)
+        end
+
+        run(5)
+        expect(next(animatorPlay.standing.tokens)).toBe(nil)
+        expect(next(animatorPlay.standing.instances)).toBe(nil)
       end)
     end)
   end)

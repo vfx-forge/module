@@ -5,7 +5,7 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local adapters = require("@mod/adapters")
 local lifetime = require("@mod/lifetime")
-const standing = require("@mod/common/standing")
+const standing = require("@mod/standing")
 const flipbook_rows = require("@mod/common/flipbook_rows")
 
 local pool = require("@srv/pool")
@@ -14,7 +14,7 @@ const enabled_effects = require("@srv/enabled_effects")
 
 -- the constant beams up: the first tick of a loop or window puts one up, and
 -- the ticks after it leave it be until a row is edited
-const Standing = standing.book()
+const Standing = standing.book(enabled_effects.ticking)
 
 -- a transparency under a TransparencyScale: below 1 toward opaque, above it
 -- toward clear, by how far the scale is from 1
@@ -187,6 +187,9 @@ end
 
 local play = {}
 
+-- the runs up, which a spec reads
+play.standing = Standing
+
 function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   const ref = ctx.ref :: Beam
   const scope = ctx.scope
@@ -204,7 +207,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   end
 
   if constant then
-    const up = standing.claim(Standing, token, ref, scope)
+    const up = standing.claim(Standing, token, ref)
 
     if up == nil then
       return

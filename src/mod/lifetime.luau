@@ -979,6 +979,25 @@ function lifetime.leave(w: writer)
   forget(target)
 end
 
+-- what a target its writers hold goes back to once they all leave: what it
+-- held before the first of them, or what something else wrote over them
+-- since. nil while no writer holds it
+function lifetime.resting(obj: any, source: string, name: string): any?
+  local target = targetOf(obj, source, name, false)
+
+  if target == nil or #target.writers == 0 then
+    return nil
+  end
+
+  local live = read(target)
+
+  if live ~= target.written then
+    return live
+  end
+
+  return target.restore
+end
+
 -- a new priority for an emit and every emit it started, and the owner of
 -- every target their writers hold worked out again
 function lifetime.rank(emit: emit, priority: number)
