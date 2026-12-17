@@ -70,6 +70,8 @@ type Fields = {
   readonlyReason: string?,
   readonlyKeeps: boolean,
   alphaRow: string?,
+  isRotation: boolean,
+  spinRow: string?,
   isSlider: boolean,
   isWhole: boolean,
   dragLower: number?,
@@ -114,6 +116,8 @@ local function make(default: any): Knob
     readonlyReason = nil,
     readonlyKeeps = false,
     alphaRow = nil,
+    isRotation = false,
+    spinRow = nil,
     isSlider = false,
     isWhole = false,
     dragLower = nil,
@@ -215,6 +219,15 @@ end
 -- a color row whose editor also edits the named row as its transparency
 function Knob.alpha(self: Knob, row: string): Knob
   self.alphaRow = row
+  return self
+end
+
+-- a Vector3 row of degrees that opens on rings, the named Vector3 row beside
+-- it edited there too as the degrees a second it spins by. the built-in
+-- effects' own for now, as whole is: sdk 1 is frozen
+function Knob.rotation(self: Knob, speedRow: string?): Knob
+  self.isRotation = true
+  self.spinRow = speedRow
   return self
 end
 

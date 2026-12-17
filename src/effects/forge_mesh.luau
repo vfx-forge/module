@@ -312,6 +312,7 @@ forge_mesh.attributes = {
     :label("Rate")
     :hint("Emits per second while Enabled, and through the emit Duration."),
   Rotation = knob(vector.zero)
+    :rotation("RotSpeed")
     :mod()
     :hidden(stated)
     :label("Rotation")

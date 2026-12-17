@@ -447,6 +447,35 @@ local function seedOf(row: any, name: string, found: { string })
   end
 end
 
+-- a rotation opens on rings, so it is a Vector3 of degrees in no other row
+-- shape, and the row it spins by is a Vector3 row of the same effect
+local function rotationOf(row: any, name: string, rows: { [string]: any }, found: { string })
+  if rawget(row, "kind") ~= "Vector3" then
+    once(found, `the rotation of {name} needs a Vector3 param`)
+    return
+  end
+
+  if rawget(row, "isSlider") == true then
+    once(found, `the rotation of {name} cannot also be a slider`)
+  elseif rawget(row, "isSeed") == true then
+    once(found, `the rotation of {name} cannot also be a seed`)
+  elseif rawget(row, "preset") ~= nil then
+    once(found, `the rotation of {name} cannot also be a curve`)
+  end
+
+  const partner = rawget(row, "spinRow")
+
+  if partner == nil then
+    return
+  end
+
+  const other = if type(partner) == "string" then rows[partner] else nil
+
+  if other == nil or not knob.is(other) or rawget(other, "kind") ~= "Vector3" then
+    once(found, `the spin row of {name} must name a Vector3 row`)
+  end
+end
+
 -- an instance row is picked, never typed or animated, so it has no range, no
 -- choices and no motion, and its classes are names IsA can be asked
 local function instanceOf(row: any, name: string, found: { string })
@@ -633,6 +662,10 @@ local function rowsOf(given: any, label: string, found: { string }): { [string]:
   for _, name in names do
     if knob.is(rows[name]) then
       rowOf(rows[name], name, found)
+
+      if rawget(rows[name], "isRotation") == true then
+        rotationOf(rows[name], name, rows, found)
+      end
     end
   end
 
