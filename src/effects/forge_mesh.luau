@@ -312,6 +312,7 @@ forge_mesh.attributes = {
     :label("Rate")
     :hint("Emits per second while Enabled, and through the emit Duration."),
   Rotation = knob(vector.zero)
+    :rotation("RotSpeed")
     :mod()
     :hidden(stated)
     :label("Rotation")
@@ -321,7 +322,7 @@ forge_mesh.attributes = {
     :mod()
     :hidden(stated)
     :label("RotSpeed")
-    :hint("Spin of each piece per axis, in degrees per second, drawn per piece."),
+    :hint("Spin of each piece about the axes Rotation turns it on, in degrees per second, drawn per piece."),
   Speed = knob(NumberRange.new(5, 5))
     :unit("studsPerSecond")
     :mod()

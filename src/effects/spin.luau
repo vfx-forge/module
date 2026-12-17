@@ -121,6 +121,7 @@ spin.attributes = {
   SpinTurn = knob(function(_, attrs)
       return attrs.SpinRotation * attrs.SpinDuration
     end)
+    :rotation()
     :label("Turn")
     :hint("Degrees the model turns in all over its duration, per axis.")
     :hidden(shownRate),

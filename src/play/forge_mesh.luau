@@ -20,6 +20,7 @@ const orient_common = require("@mod/common/orient")
 const bezier_common = require("@mod/common/bezier")
 const collision_common = require("@mod/common/collision")
 const numeric_common = require("@mod/common/numeric")
+const spin_common = require("@mod/common/spin")
 const parent_turn = require("@mod/common/parent_turn")
 const path_motion = require("@mod/path_motion")
 const particle_motion = require("@mod/particle_motion")
@@ -939,7 +940,7 @@ const function piece(
     }
     else nil
 
-  -- the initial turn, each step's spin added onto it
+  -- the initial turn, each step's spin turned in about the axes it is drawn on
   local rotation = if posing
     then CFrame.identity
     else CFrame.fromOrientation(
@@ -1598,10 +1599,8 @@ const function piece(
           fly(dt)
         end
 
-        const add = spin * dt
-
-        if not pinned and moving and numeric_common.usable(add) then
-          rotation *= CFrame.fromOrientation(add.x, add.y, add.z)
+        if not pinned and moving and numeric_common.usable(spin * dt) then
+          rotation = spin_common.step(rotation, spin, dt)
         end
       end
     end
