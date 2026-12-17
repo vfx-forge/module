@@ -580,12 +580,16 @@ harness.suite(function()
 
         scheduler.frame(0.5)
 
-        expect(env:GetTime()).toBe(1.75)
+        -- the seconds come from the scheduler's own clock, which every
+        -- earlier spec moved on, so they are near 1.75 by float error
+        const finished = env:GetTime()
+
+        expect(math.abs(finished - 1.75) < 1e-9).toBe(true)
 
         scheduler.frame(0)
         scheduler.frame(1)
 
-        expect(env:GetTime()).toBe(1.75)
+        expect(env:GetTime()).toBe(finished)
 
         built.restore()
       end
