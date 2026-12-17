@@ -60,23 +60,19 @@ function common.card()
   }
 end
 
--- the frames of `ref`'s flipbook handed to `setTexture` from now on, over
--- `span`, the effect's own duration. answers how long the frames keep the
--- effect, 0 for an instance with none
-function common.play(
-  scope: lifetime.effect,
+const function configOf(
   ref: Instance,
   attrs: any,
   span: number,
   setTexture: (texture: string) -> ()
-): number
+): flipbook_common.FlipbookConfig?
   const frames = flipbook_common.getFlipbookData(ref)
 
   if frames == nil then
-    return 0
+    return nil
   end
 
-  const config = {
+  return {
     ref = ref,
     frames = frames,
     effectDuration = span,
@@ -87,6 +83,23 @@ function common.play(
 
     setTexture = setTexture,
   }
+end
+
+-- the frames of `ref`'s flipbook handed to `setTexture` from now on, over
+-- `span`, the effect's own duration. answers how long the frames keep the
+-- effect, 0 for an instance with none
+function common.play(
+  scope: lifetime.effect,
+  ref: Instance,
+  attrs: any,
+  span: number,
+  setTexture: (texture: string) -> ()
+): number
+  const config = configOf(ref, attrs, span, setTexture)
+
+  if config == nil then
+    return 0
+  end
 
   const write = flipbook_common.createUpdateCallback(config)
 
@@ -107,6 +120,61 @@ function common.play(
   tween.play(scope, curve.new(length, config.curve), write)
 
   return length
+end
+
+-- the frames of `ref`'s flipbook for a constant run, which has no end of its
+-- own: a loop cycles, whatever its LoopCount, until `running` answers false,
+-- then to the end of the cycle playing then, and a flipbook that does not
+-- loop plays once. `done` is called once its last frame is shown, at once for
+-- an instance with none
+function common.run(
+  scope: lifetime.effect,
+  ref: Instance,
+  attrs: any,
+  span: number,
+  setTexture: (texture: string) -> (),
+  running: () -> boolean,
+  done: () -> ()
+): number
+  const config = configOf(ref, attrs, span, setTexture)
+
+  if config == nil then
+    done()
+    return 0
+  end
+
+  const write = flipbook_common.createUpdateCallback(config)
+
+  if not attrs.FlipbookLoop then
+    const length = flipbook_common.getChangeDuration(config)
+
+    tween.play(scope, curve.new(length, config.curve), write, nil, done)
+
+    return length
+  end
+
+  const cycle = flipbook_common.cycles(config.duration, span, config.syncDuration, true, 0)
+  const eased = curve.new(1, config.curve)
+
+  -- a cycle of no length stands at its end from the start
+  if not (cycle > 0) then
+    write(eased:at(1))
+    done()
+
+    return 0
+  end
+
+  local stop: (() -> ())? = nil
+
+  stop = flipbook_loop.endless(scope, cycle, function(elapsed: number, played: number)
+    if played == 0 and stop ~= nil and not running() then
+      stop()
+    end
+
+    write(eased:at(flipbook_common.phase(elapsed, cycle, played)))
+  end, done)
+
+  return 0
 end
 
 return common

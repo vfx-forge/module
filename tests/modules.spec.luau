@@ -163,7 +163,7 @@ harness.suite(function()
       expect(count).toBe(#MODULES)
     end)
 
-    test("only the four constant modules may be ticked", function()
+    test("only the five constant modules may be ticked", function()
       loadAll()
 
       local constant = {}
@@ -176,7 +176,7 @@ harness.suite(function()
 
       table.sort(constant)
 
-      expect(constant).toEqual({ "bezier", "forge_mesh", "lightning", "mesh" })
+      expect(constant).toEqual({ "beam", "bezier", "forge_mesh", "lightning", "mesh" })
     end)
 
     test("no layout offers a button for the ConstantVFX tag", function()

@@ -3,6 +3,7 @@ local reader = require("@mod/reader")
 local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local emitters = require("@root/emitters")
+const enabled_effects = require("@srv/enabled_effects")
 
 local timing_common = require("@mod/common/timing")
 
@@ -14,6 +15,21 @@ type Run = { stop: (() -> ())?, before: Run?, ended: boolean? }
 -- once its run ends, since a run holds its target and a weak key it reaches
 -- is never let go
 local RUNS = setmetatable({} :: { [Instance]: { [string]: Run } }, { __mode = "k" })
+
+-- the loops and windows a constant animator is playing for, by the token
+-- their ticks share: the first tick starts its run and the ticks after it
+-- leave it be
+const Standing: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+-- a window's clock runs at the Speed row a built-in has, and the animator has none
+const UNSCALED = table.freeze({
+  value = 1,
+  animated = false,
+  duration = 0,
+  at = function(_: number)
+    return 1
+  end,
+})
 
 -- the instance driven: the Target row, else the parent the way a legacy
 -- tween child finds its own
@@ -101,6 +117,63 @@ local function letGo(target: Instance, runs: { [string]: Run }, name: string, ha
   end
 end
 
+-- the property driven by a run of this emit, which takes it over from the
+-- runs before it once it has written. `after` is called once the run is over
+-- or turned down
+local function take(target: Instance, name: string, scope: any, queue: { any }, opts: any, after: (() -> ())?): Run
+  local runs = RUNS[target]
+
+  if runs == nil then
+    runs = {}
+    RUNS[target] = runs
+  end
+
+  -- the runs before this one, newest first: a run that never wrote still
+  -- links the ones under it, so a takeover reaches every one
+  local handle: Run = { stop = nil, before = runs[name], ended = false }
+
+  runs[name] = handle
+
+  opts.handle = handle
+
+  -- the runs before this one end only once this one holds the property, so
+  -- the target never goes back for a frame in between
+  opts.took = function()
+    local older = handle.before
+    handle.before = nil
+
+    while older ~= nil do
+      if older.stop ~= nil then
+        older.stop()
+      end
+
+      older = older.before
+    end
+  end
+
+  opts.ended = function()
+    letGo(target, runs, name, handle)
+
+    if after ~= nil then
+      after()
+    end
+  end
+
+  emitters.drive(target, "property", name, queue, scope, 1, opts)
+
+  -- a run the driver turned down holds nothing, and hands the property back
+  -- to the one before it
+  if handle.stop == nil then
+    letGo(target, runs, name, handle)
+
+    if after ~= nil then
+      after()
+    end
+  end
+
+  return handle
+end
+
 local play = {}
 
 -- the engine call, held here so a spec can stand in for it under lune
@@ -109,6 +182,93 @@ play.engine = {
     return inst:IsDescendantOf(game)
   end,
 }
+
+-- a constant run: the start lane over and over while its loop or window runs,
+-- then to the end of the cycle playing and the end lane once, chained from
+-- where the start lane ends. with no host to fill, a start lane entry naming
+-- no duration runs a second, as one with no host does. answers whether a run
+-- started, and `after` is called once one is over
+local function constantRun(ctx: reader.Ctx, attrs: any, target: Instance, after: () -> ()): boolean
+  local ref = ctx.ref
+  local scope = ctx.scope
+  local name = attrs.Property
+
+  if name == "" then
+    return false
+  end
+
+  local lanes, framed = mods.read(ref, "property", name)
+
+  if lanes == nil then
+    return false
+  end
+
+  local start, finish = playable(lanes.start), playable(lanes["end"])
+
+  if start == nil and finish == nil then
+    return false
+  end
+
+  utility.delayFrom(scope, true, attrs.EmitDelay)
+
+  local token = scope.emit
+
+  -- switched off while it waited
+  if not enabled_effects.ticking(token) then
+    return false
+  end
+
+  local ok, current = pcall(function()
+    return (target :: any)[name]
+  end)
+
+  local random = lifetime.random(scope)
+  local stated = { value = if ok then current else nil }
+  local head = if start ~= nil
+    then mods.build(ref, "property", name, nil, 1, nil, { start = start }, framed, stated, nil, random)
+    else nil
+  local tail = if finish ~= nil
+    then mods.build(ref, "property", name, nil, 0, nil, { ["end"] = finish }, framed, stated, nil, random)
+    else nil
+
+  local cycle = if head ~= nil then head.reach("start") else 0
+  local reach = if tail ~= nil then tail.reach("end") else 0
+
+  -- where the run stands on the timeline the driver plays: the start lane up
+  -- to `cycle`, and past it the end lane over where the start lane ends
+  local function at(t: number): any
+    local held = if head ~= nil then head.at(math.min(t, cycle)) else stated.value
+
+    if t <= cycle or tail == nil then
+      return held
+    end
+
+    return tail.at(t - cycle, held)
+  end
+
+  local timeline = {
+    at = at,
+    span = cycle + reach,
+    reach = function(lane: string): number
+      return if lane == "start" then cycle else 0
+    end,
+  }
+
+  local handle = take(target, name, scope, start or {}, {
+    rule = if attrs.ResetOnFinish then nil else "keep",
+    track = timeline,
+
+    running = function()
+      return enabled_effects.ticking(token)
+    end,
+
+    alive = function()
+      return play.engine.alive(target)
+    end,
+  }, after)
+
+  return handle.stop ~= nil
+end
 
 function play.duration(ctx: reader.Ctx, attrs: any)
   local start, finish, span = lanesOf(ctx.ref, ctx.scope, attrs)
@@ -130,6 +290,34 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   local scope = ctx.scope
   local name = attrs.Property
   local target = targetOf(ref, attrs)
+
+  if ctx.constant then
+    local token = scope.emit
+
+    if target == nil or Standing[token] then
+      return
+    end
+
+    local function free()
+      Standing[token] = nil
+    end
+
+    -- a run outlives the tick that starts it, and lets go itself once over
+    local started = false
+
+    Standing[token] = true
+
+    lifetime.hold(scope, function()
+      if not started then
+        free()
+      end
+    end)
+
+    started = constantRun(ctx, attrs, target, free)
+
+    return
+  end
+
   local start, finish, span = lanesOf(ref, scope, attrs)
 
   if (start == nil and finish == nil) or target == nil then
@@ -137,6 +325,13 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   end
 
   lifetime.wait(scope, attrs.EmitDelay)
+
+  -- a Duration switches the animation on for that long, as Enabled does
+  if attrs.EmitDuration > 0 then
+    enabled_effects.window(ctx, ctx.effect :: any, attrs.EmitDuration, UNSCALED :: any)
+
+    return
+  end
 
   -- an end lane plays against the span left, so the row is built whole
   local track = nil
@@ -183,52 +378,14 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     end
   end
 
-  local runs = RUNS[target]
-
-  if runs == nil then
-    runs = {}
-    RUNS[target] = runs
-  end
-
-  -- the runs before this one, newest first: a run that never wrote still
-  -- links the ones under it, so a takeover reaches every one
-  local handle: Run = { stop = nil, before = runs[name], ended = false }
-
-  runs[name] = handle
-
-  emitters.drive(target, "property", name, start or {}, scope, 1, {
+  local handle = take(target, name, scope, start or {}, {
     rule = if attrs.ResetOnFinish then nil else "keep",
     track = track,
     cycles = cycles,
     alive = alive,
-
-    -- the runs before this one end only once this one holds the property, so
-    -- the target never goes back for a frame in between
-    took = function()
-      local older = handle.before
-      handle.before = nil
-
-      while older ~= nil do
-        if older.stop ~= nil then
-          older.stop()
-        end
-
-        older = older.before
-      end
-    end,
-
-    handle = handle,
-
-    ended = function()
-      letGo(target, runs, name, handle)
-    end,
   })
 
-  -- a run the driver turned down holds nothing, and hands the property back
-  -- to the one before it
   if handle.stop == nil then
-    letGo(target, runs, name, handle)
-
     return
   end
 

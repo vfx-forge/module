@@ -492,7 +492,9 @@ local function setEnabled(obj: Instance, enabled: boolean, options: EnableOption
     return
   end
 
-  if module == Beam then
+  -- a beam that stores the Enabled row is a constant one, switched as a mesh
+  -- is; any other keeps the engine's own switch
+  if module == Beam and attributes.get(obj, "Enabled", nil :: boolean?) == nil then
     (obj :: any).Enabled = enabled
     return
   end

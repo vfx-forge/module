@@ -9,6 +9,11 @@ const flipbook_rows = require("@mod/common/flipbook_rows")
 
 local pool = require("@srv/pool")
 local containers = require("@srv/containers")
+const enabled_effects = require("@srv/enabled_effects")
+
+-- the loops and windows a constant beam is up for, by the token their ticks
+-- share: the first tick puts one up and the ticks after it leave it be
+const Standing: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- a transparency under a TransparencyScale: below 1 toward opaque, above it
 -- toward clear, by how far the scale is from 1
@@ -76,6 +81,10 @@ local function prepare(ctx: reader.Ctx, attrs: any): (Beam?, Nests?)
   -- the copy keeps its children, which the beam emits as its nested effects
   local clone = pool.take(scope, ref) :: Beam
   local nests: Nests? = nil
+
+  -- a constant beam's tag on the copy would start a loop of its own there,
+  -- whose copies would start theirs
+  clone:RemoveTag(utility.ENABLED_VFX_TAG)
 
   -- any length other than 1 moves attachments, and only throwaway ones may
   -- move, or an overlapping emit would read the scaled ones as authored
@@ -159,18 +168,57 @@ local function finishHost(scope: lifetime.effect, ref: Beam, obj: Beam): BasePar
   return host
 end
 
+-- the part of a constant beam's timeline that repeats: up to where the first
+-- of its end lanes starts, the whole of it when none has one
+const function cycleOf(bound: { { any } }, span: number): number
+  local cycle = span
+
+  for _, entry in bound do
+    const track = entry[1]
+
+    if track.has("end") then
+      cycle = math.min(cycle, math.max(span - track.reach("end"), 0))
+    end
+  end
+
+  return cycle
+end
+
 local play = {}
 
 function play.emit(ctx: reader.Ctx, attrs: any, props: any)
+  local ref = ctx.ref :: Beam
+  local scope = ctx.scope
+  local duration = ctx.duration :: number
+
+  const constant = ctx.constant == true
+  const token = scope.emit
+
+  if constant then
+    if Standing[token] then
+      return
+    end
+
+    Standing[token] = true
+
+    lifetime.hold(scope, function()
+      Standing[token] = nil
+    end)
+  end
+
+  -- a Duration switches the beam on for that long, its ticks keeping one up
+  if attrs.EmitDuration > 0 and not constant then
+    lifetime.wait(scope, attrs.EmitDelay)
+    enabled_effects.window(ctx, ctx.effect :: any, attrs.EmitDuration, attrs.Speed)
+
+    return
+  end
+
   local obj, nests = prepare(ctx, attrs)
 
   if obj == nil then
     return
   end
-
-  local ref = ctx.ref :: Beam
-  local scope = ctx.scope
-  local duration = ctx.duration :: number
 
   local emitOnFinish = scope.effects.prepareEmitOnFinish(obj, scope)
 
@@ -190,7 +238,12 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   const scaledFrom = if model ~= nil then model:GetScale() else nil
   const restedAt = if model ~= nil then restingScale(model, scaledFrom :: number) else nil
 
-  lifetime.wait(scope, attrs.EmitDelay)
+  utility.delayFrom(scope, constant, attrs.EmitDelay)
+
+  -- switched off while it waited
+  if constant and not enabled_effects.ticking(token) then
+    return
+  end
 
   if ctx.copied then
     ctx.copied(obj, scope)
@@ -200,14 +253,28 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
 
   local children = lifetime.join(scope)
 
-  lifetime.speed(scope, speed)
+  utility.speedFrom(scope, constant, speed)
 
   scope.effects.emitNested(obj, scope.depth + 1, scope, children, ref)
+
+  -- what a constant run writes every frame from where its timeline stands,
+  -- in place of a tween each
+  const bound: { { any } } = {}
+
+  const function bind(track: any, write: (v: any) -> ())
+    if not constant or track.claimed or not track.animated then
+      tween.drive(scope, track, write)
+      return
+    end
+
+    write(track.at(0))
+    table.insert(bound, { track, write })
+  end
 
   local setTexSpeed, setTexOffset = adapters.beam(scope, obj, texSpeed.at(0), texSpeed.animated)
 
   if texSpeed.animated then
-    tween.drive(scope, texSpeed, setTexSpeed)
+    bind(texSpeed, setTexSpeed)
   end
 
   local refTpKp = ref.Transparency.Keypoints
@@ -303,7 +370,7 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   end
 
   -- every tween below counts the beam's own clock, which the speed row scales
-  tween.drive(scope, tScale, setTScale)
+  bind(tScale, setTScale)
 
   -- the Transparency row's own modifiers. a beam with a modifier on
   -- TransparencyScale plays that one instead, as it always did: the two would
@@ -313,19 +380,19 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
   if props.Transparency.animated and not tScale.animated then
     const still = tScale.at(0)
 
-    tween.drive(scope, props.Transparency, function(v: NumberSequence)
+    bind(props.Transparency, function(v: NumberSequence)
       obj.Transparency = if still == 1 then v else scaledSequence(v, still)
     end)
   end
 
-  tween.drive(scope, texLength, function(v: number)
+  bind(texLength, function(v: number)
     obj.TextureLength = v
   end)
 
   local lengthScaleStart = lengthScale.at(0)
 
   if lengthScale.animated then
-    tween.drive(scope, lengthScale, setLengthScale)
+    bind(lengthScale, setLengthScale)
   elseif lengthScaleStart ~= 1 then
     setLengthScale(lengthScaleStart)
   end
@@ -354,10 +421,10 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
     end
   end
 
-  tween.drive(scope, width0, lengthOf("Width0", width0))
-  tween.drive(scope, width1, lengthOf("Width1", width1))
-  tween.drive(scope, curve0, lengthOf("CurveSize0", curve0))
-  tween.drive(scope, curve1, lengthOf("CurveSize1", curve1))
+  bind(width0, lengthOf("Width0", width0))
+  bind(width1, lengthOf("Width1", width1))
+  bind(curve0, lengthOf("CurveSize0", curve0))
+  bind(curve1, lengthOf("CurveSize1", curve1))
 
   -- Model:ScaleTo, which a Model effect's Scale row calls every frame, grows
   -- the attachments and the beam in the model but never this copy, which
@@ -398,17 +465,36 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
     end)
   end
 
-  const flipbookDuration = flipbook_rows.play(scope, ref, attrs, duration, function(texture: string)
+  const function setTexture(texture: string)
     obj.Texture = texture
-  end)
+  end
+
+  const function running(): boolean
+    return enabled_effects.ticking(token)
+  end
+
+  const frames = lifetime.join(scope)
+  const flipbookDuration = if constant
+    then flipbook_rows.run(scope, ref, attrs, duration, setTexture, running, lifetime.add(frames))
+    else flipbook_rows.play(scope, ref, attrs, duration, setTexture)
 
   -- after the flipbook's first frame: on a beam with no texture yet the call
   -- does nothing. a still row is written once, here; a modifier writes it
   -- every frame from here on
-  tween.drive(scope, attrs.TextureOffset, setTexOffset)
+  bind(attrs.TextureOffset, setTexOffset)
 
   -- a Speed resting at 0 for good ends the beam rather than holding it
-  tween.wait(scope, curve.new(math.max(duration, flipbookDuration), "linear"))
+  if constant then
+    tween.cycle(scope, cycleOf(bound, duration), duration, running, function(at: number)
+      for _, entry in bound do
+        entry[2](entry[1].at(at))
+      end
+    end)
+
+    lifetime.awaitJoin(frames)
+  else
+    tween.wait(scope, curve.new(math.max(duration, flipbookDuration), "linear"))
+  end
 
   if emitOnFinish then
     scope.effects.emitOnFinish(emitOnFinish, finishHost(scope, ref, obj), scope.depth + 1, scope, children)

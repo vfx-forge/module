@@ -55,4 +55,31 @@ function common.done(elapsed: number, duration: number): boolean
   return elapsed > duration
 end
 
+-- where a constant run's timeline stands `elapsed` seconds in: its first
+-- `cycle` seconds over and over, and from `last`, the end of the cycle that
+-- was playing when the run was switched off, on past `cycle` once. a cycle of
+-- no length stands at its start until then
+function common.cycled(elapsed: number, cycle: number, last: number?): number
+  if last ~= nil and elapsed >= last then
+    return cycle + (elapsed - last)
+  end
+
+  if not (cycle > 0) then
+    return 0
+  end
+
+  return elapsed % cycle
+end
+
+-- the end of the cycle playing `elapsed` seconds in, where a constant run
+-- switched off then stops repeating: a cycle just ended is the last, and one
+-- switched off before its first cycle ends plays that cycle out
+function common.cycleEnd(elapsed: number, cycle: number): number
+  if not (cycle > 0) then
+    return elapsed
+  end
+
+  return math.max(math.ceil(elapsed / cycle), 1) * cycle
+end
+
 return common

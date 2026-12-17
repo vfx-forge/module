@@ -168,6 +168,11 @@ export type DriveOpts = {
   -- asked as each cycle of a looped lane ends, and false ends the driver
   -- there: a write to a destroyed target still lands, so nothing else would
   alive: (() -> boolean)?,
+
+  -- a constant run's switch, asked once a frame: while it answers true the
+  -- start lane plays over and over with no count, and once it answers false
+  -- the cycle playing then runs out and the row plays on to its span once
+  running: (() -> boolean)?,
 }
 
 -- an effect gives its pool takes back among its cleanups and a plain holder
@@ -231,9 +236,13 @@ local function drive(
   const cycle = if track ~= nil then track.reach("start") else timing_common.duration(span)
   const cycles = if opts ~= nil and opts.cycles ~= nil then opts.cycles(cycle) else 1
   const looped = cycle * cycles
+  const running = if opts ~= nil then opts.running else nil
+
+  -- a run with no cycle to end still asks after its target every second
+  const period = if cycle > 0 then cycle else 1
 
   local took = if opts ~= nil then opts.took else nil
-  local alive = if opts ~= nil and cycles > 1 then opts.alive else nil
+  local alive = if opts ~= nil and (cycles > 1 or running ~= nil) then opts.alive else nil
   local speedAt, speedUntil, lead = nil, nil, 0
 
   if rolls ~= nil then
@@ -266,11 +275,15 @@ local function drive(
     -- the target back too
     local writer = lifetime.write(driver, target, source, name, rule, start)
 
-    local length = if track == nil and cycles > 1 then looped else timing_common.duration(span)
+    local length = if running ~= nil
+      then math.huge
+      elseif track == nil and cycles > 1 then looped
+      else timing_common.duration(span)
     local ended = lifetime.join(driver)
     local counted = lifetime.add(ended)
     local elapsed = 0
     local turns = 0
+    local last: number? = nil
     local ticking
 
     -- false once the target has refused too many writes to go on
@@ -369,8 +382,12 @@ local function drive(
 
       elapsed = math.clamp(elapsed + moved, 0, math.max(length, 0.001))
 
-      if alive ~= nil and elapsed // cycle ~= turns then
-        turns = elapsed // cycle
+      if running ~= nil and last == nil and not running() then
+        last = timing_common.cycleEnd(elapsed, cycle)
+      end
+
+      if alive ~= nil and elapsed // period ~= turns then
+        turns = elapsed // period
 
         if not alive() then
           stop()
@@ -378,12 +395,20 @@ local function drive(
         end
       end
 
-      if not write(sample(if cycles > 1 then played(elapsed) else elapsed)) then
+      local at = elapsed
+
+      if running ~= nil then
+        at = timing_common.cycled(elapsed, cycle, last)
+      elseif cycles > 1 then
+        at = played(elapsed)
+      end
+
+      if not write(sample(at)) then
         stop()
         return
       end
 
-      finished = timing_common.done(elapsed, length)
+      finished = if running ~= nil then last ~= nil and at >= span else timing_common.done(elapsed, length)
     end)
 
     if opts ~= nil and opts.handle ~= nil then

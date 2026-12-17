@@ -22,6 +22,16 @@ beam.copies = true
 
 beam.attributes = {
   EmitDelay = knob(0):min(0):unit("seconds"):ranged():label("Delay"):hint("Seconds before the effect starts emitting."),
+  EmitDuration = knob(0)
+    :min(0)
+    :unit("seconds")
+    :label("Duration")
+    :hint("Seconds the beam stays on, as Enabled does, when it is emitted. 0 plays it once."),
+  -- an attribute, not the beam's own Enabled: the copy that plays it is what
+  -- shows, and the beam itself stays off
+  Enabled = knob(false):label("Enabled"):hint(
+    "Keeps the beam on, its duration playing over and over, until switched off. Then the cycle playing runs out and the end lanes play once."
+  ),
   EffectDuration = knob(NumberRange.new(1, 1))
     :min(0)
     :aliases("Duration")
@@ -74,7 +84,7 @@ beam.properties = {
 -- property, which the card moves there from its engine category. groups and
 -- rows run in the order Studio's own Properties widget lists them
 beam.layout = {
-  { title = "Emit", entries = { "EmitDelay" } },
+  { title = "Emit", entries = { "EmitDelay", "EmitDuration", "Enabled" } },
   { title = "Effect", entries = { "EffectDuration", "Speed" } },
   {
     title = "Appearance",
@@ -130,6 +140,8 @@ function beam.duration(ctx: any, attrs: any)
 
   return random:NextNumber(range.Min, range.Max)
 end
+
+beam.constant = true
 
 function beam.emit(ctx: any, attrs: any, props: any)
   return play().emit(ctx, attrs, props)

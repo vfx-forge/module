@@ -636,6 +636,33 @@ harness.suite(function()
       registry.clear()
     end)
 
+    test("a beam that stores the Enabled row is switched by it and keeps its own Enabled off", function()
+      passive(function(stand)
+        registry.register(require("@vfx/beam"))
+
+        local beam = harness.make("Beam", harness.make("Folder")) :: Beam
+
+        beam.Enabled = false
+        beam:SetAttribute("Enabled", false)
+        attr.cache(beam)
+        stand.vfx.enable(beam)
+
+        harness.render(0.21)
+        harness.render(0.21)
+
+        expect(attr.get(beam, "Enabled", false)).toBe(true)
+        expect(beam.Enabled).toBe(false)
+        expect(stand.seen.passive).toBe(2)
+
+        stand.vfx.disable(beam)
+        harness.render(0.21)
+
+        expect(attr.get(beam, "Enabled", true)).toBe(false)
+        expect(beam.Enabled).toBe(false)
+        expect(stand.seen.passive).toBe(2)
+      end)
+    end)
+
     test("an emitter a custom effect classifies keeps its own Enabled and stores the row", function()
       local vfx = api()
 
