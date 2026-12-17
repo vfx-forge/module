@@ -784,7 +784,8 @@ end
 -- else gets only the applier and, for a legacy RayValue, its own drive.
 -- `constant` marks an emit the ConstantVFX tick started, which a module reads
 -- as ctx.constant. such a tick runs on a clock where an emit runs once, and
--- the randomizer draw and the applier belong to an emit, so it gets neither
+-- the randomizer draw and the applier belong to an emit, so it gets neither,
+-- save a module with cycleMods, which hands the applier each cycle it plays
 function emitters.dispatch(
   obj: any,
   scope: types.scope,
@@ -852,7 +853,13 @@ function emitters.dispatch(
     -- an animator's lane map is its target's row, which the animator plays
     local animates = obj:HasTag(utility.PROPERTY_ANIMATOR_TAG)
 
-    if not constant and not animates and (not own or reflected ~= nil) then
+    const applies = not animates and (not own or reflected ~= nil)
+
+    if applies and constant and effect.cycleMods == true then
+      ctx.cycled = function(copy: Instance, holder: any, span: number)
+        emitters.applyMods(copy, scope, span, owned, reflected, map, if copy == obj then nil else obj, holder)
+      end
+    elseif applies and not constant then
       -- an effect that plays on a copy hands each copy over once it has made
       -- it, or the queues would drive the instance it was copied from
       local copies = effect.copies

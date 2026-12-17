@@ -8,6 +8,7 @@ const utility = require("@mod/utility")
 const effects = require("@srv/effects")
 const registry = require("@mod/registry")
 const fake_pool = require("@tests/fake_pool")
+const lifetime = require("@mod/lifetime")
 const standing = require("@mod/common/standing")
 const enabled_effects = require("@srv/enabled_effects")
 const test, expect = harness.test, harness.expect
@@ -418,6 +419,199 @@ harness.suite(function()
         enabled_effects.switch(b, false)
         run(2)
         expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
+
+    test("plays a modifier on a reflected property over each cycle, from its start each time", function()
+      staged(function(fake)
+        const b = beamOf()
+
+        -- Brightness, which no row of the beam drives, rises over the cycle
+        lanes(b, "Brightness", { start = { tween(0, 1.5, 0.75) } })
+        attr.cache(b)
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const copy = shown(fake, b)
+
+        -- the copy's own Brightness until the modifier's first write
+        expectNear("up", copy.Brightness, 1)
+
+        for i = 1, 7 do
+          harness.render(FRAME)
+          expectNear(`first cycle {i}`, copy.Brightness, i * 0.2)
+        end
+
+        -- the cycle wraps: the first cycle's modifier writes its end, and the
+        -- next one starts over with no frame of the copy's own value between
+        harness.render(FRAME)
+        expectNear("wrap", copy.Brightness, 1.5)
+
+        for i = 1, 7 do
+          harness.render(FRAME)
+          expectNear(`second cycle {i}`, copy.Brightness, i * 0.2)
+        end
+
+        harness.render(FRAME)
+        expectNear("again", copy.Brightness, 0.2)
+
+        enabled_effects.switch(b, false)
+        run(2)
+        expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
+
+    test("switched off, plays its modifier once more in the cycle it runs out", function()
+      staged(function(fake)
+        const b = beamOf()
+
+        lanes(b, "Brightness", { start = { tween(0, 1.5, 0.75) } })
+        attr.cache(b)
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const copy = shown(fake, b)
+
+        -- two frames into the third cycle
+        run(1.6)
+        expectNear("on", copy.Brightness, 0.2)
+
+        enabled_effects.switch(b, false)
+
+        for i = 2, 7 do
+          harness.render(FRAME)
+          expectNear(`running out {i}`, copy.Brightness, i * 0.2)
+        end
+
+        harness.render(FRAME)
+        expectNear("its end", copy.Brightness, 1.5)
+
+        -- no cycle starts after it: the end lanes play with the copy's own
+        harness.render(FRAME)
+        expectNear("put back", copy.Brightness, 1)
+
+        run(0.4)
+        expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
+
+    test("a Duration plays its modifier once a cycle, as Enabled does", function()
+      staged(function(fake)
+        const b = beamOf({ EmitDuration = 1 })
+
+        lanes(b, "Brightness", { start = { tween(0, 1.5, 0.75) } })
+        attr.cache(b)
+
+        const env = effects.emit(0, b)
+        const copy = shown(fake, b)
+
+        for i = 1, 7 do
+          harness.render(FRAME)
+          expectNear(`first cycle {i}`, copy.Brightness, i * 0.2)
+        end
+
+        harness.render(FRAME)
+        expectNear("wrap", copy.Brightness, 1.5)
+
+        harness.render(FRAME)
+        expectNear("the next cycle", copy.Brightness, 0.2)
+
+        run(1.2)
+        expect(#copies(fake, b)).toBe(0)
+        expect(env.Finished:getStatus()).toBe("Resolved")
+      end)
+    end)
+
+    test("each cycle ends the last one's modifier, and an edit ends them all", function()
+      staged(function(fake)
+        const b = beamOf()
+
+        -- ten seconds a cycle that lasts three quarters of one, so only the
+        -- run ends each cycle's driver
+        lanes(b, "Brightness", { start = { tween(0, 10, 10) } })
+        attr.cache(b)
+
+        -- every driver of the Brightness, by its effect
+        const drivers: { any } = {}
+        const write = lifetime.write
+
+        lifetime.write = function(fx: any, obj: any, source: string, name: string, ...: any): any
+          if name == "Brightness" then
+            table.insert(drivers, fx)
+          end
+
+          return write(fx, obj, source, name, ...)
+        end
+
+        const function live(): number
+          local count = 0
+
+          for _, fx in drivers do
+            if fx.state == lifetime.RUNNING then
+              count += 1
+            end
+          end
+
+          return count
+        end
+
+        const ok, err = pcall(function()
+          enabled_effects.switch(b, true)
+          harness.render(FRAME)
+
+          const before = shown(fake, b)
+
+          -- one driver a cycle, the last one's ended a frame past the wrap
+          run(0.7)
+          expect(live()).toBe(1)
+
+          harness.render(FRAME)
+          expect(live()).toBe(2)
+
+          harness.render(FRAME)
+          expect(live()).toBe(1)
+
+          run(1.5)
+          expect(#drivers).toBe(4)
+          expect(live()).toBe(1)
+
+          -- an edit ends the run and its driver with it, and the next tick's
+          -- run starts one of its own
+          edit(
+            b,
+            mods.attrName("property", "Brightness"),
+            frame.frame(codec.encode({ lanes = { start = { tween(0, 5, 10) } } }))
+          )
+          run(0.3)
+
+          const copy = shown(fake, b)
+
+          expect(copy ~= before).toBe(true)
+          expect(live()).toBe(1)
+
+          -- the edited lane on the copy that took over, a frame past its
+          -- first, which shows the copy's own
+          harness.render(FRAME)
+
+          const was = copy.Brightness
+
+          harness.render(FRAME)
+          expectNear("the edited modifier", copy.Brightness - was, 0.05)
+
+          -- switched off, the run-out cycle's driver goes with the run
+          enabled_effects.switch(b, false)
+          run(2)
+          expect(#copies(fake, b)).toBe(0)
+          expect(live()).toBe(0)
+        end)
+
+        lifetime.write = write
+
+        if not ok then
+          error(err, 0)
+        end
       end)
     end)
   end)

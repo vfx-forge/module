@@ -71,6 +71,20 @@ function common.cycled(elapsed: number, cycle: number, last: number?): number
   return elapsed % cycle
 end
 
+-- which cycle of a constant run `elapsed` seconds in stands in, counted from
+-- 0: from the switch off, the one that was playing then, ending at `last`
+function common.turn(elapsed: number, cycle: number, last: number?): number
+  if not (cycle > 0) then
+    return 0
+  end
+
+  if last ~= nil then
+    return math.max(math.round(last / cycle) - 1, 0)
+  end
+
+  return elapsed // cycle
+end
+
 -- the end of the cycle playing `elapsed` seconds in, where a constant run
 -- switched off then stops repeating: a cycle just ended is the last, and one
 -- switched off before its first cycle ends plays that cycle out

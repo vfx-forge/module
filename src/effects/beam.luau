@@ -143,6 +143,9 @@ end
 
 beam.constant = true
 
+-- each cycle of its loop plays its modifiers as one emit would
+beam.cycleMods = true
+
 function beam.emit(ctx: any, attrs: any, props: any)
   return play().emit(ctx, attrs, props)
 end

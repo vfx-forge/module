@@ -119,14 +119,15 @@ end
 -- plays it: its first `cycle` seconds over and over while `running` answers
 -- true, asked once a frame, then to the end of the cycle playing then and on
 -- to `span` once. `fn` hears where the timeline stands at once and then once
--- a frame. the calling thread is parked until the run is out or its clock
+-- a frame, and which cycle that is, counted from 0: the last one's through to
+-- `span`. the calling thread is parked until the run is out or its clock
 -- halts for good
 function tween.cycle(
   scope: lifetime.effect,
   cycle: number,
   span: number,
   running: () -> boolean,
-  fn: (at: number) -> ()
+  fn: (at: number, turn: number) -> ()
 )
   local elapsed = 0
   local last: number? = nil
@@ -144,7 +145,7 @@ function tween.cycle(
 
     const at = math.min(timing_common.cycled(elapsed, cycle, last), span)
 
-    fn(at)
+    fn(at, timing_common.turn(elapsed, cycle, last))
 
     if (last ~= nil and at >= span) or scope.clock.halted then
       finish(handle, done)
@@ -158,7 +159,7 @@ function tween.cycle(
     return
   end
 
-  fn(0)
+  fn(0, 0)
   lifetime.awaitJoin(ended)
 end
 

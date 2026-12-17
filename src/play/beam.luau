@@ -499,7 +499,51 @@ function play.emit(ctx: reader.Ctx, attrs: any, props: any)
 
   -- a Speed resting at 0 for good ends the beam rather than holding it
   if frames ~= nil then
-    tween.cycle(scope, cycleOf(bound, duration), duration, running, function(at: number)
+    const cycle = cycleOf(bound, duration)
+    const cycled = ctx.cycled
+
+    -- the ends of the drivers the cycle playing started, and of the cycle
+    -- before it, kept a frame past its wrap: the new drivers write first a
+    -- frame after they start, and ended at once the old ones would put the
+    -- copy back for that frame. the run's release ends both
+    local playing: { () -> () }? = nil
+    local ending: { () -> () }? = nil
+    local turned = -1
+
+    const function finish(ends: { () -> () }?)
+      for _, done in ends or {} do
+        done()
+      end
+    end
+
+    if cycled ~= nil then
+      lifetime.defer(scope, function()
+        const was, now = ending, playing
+
+        ending, playing = nil, nil
+        finish(was)
+        finish(now)
+      end)
+    end
+
+    tween.cycle(scope, cycle, duration, running, function(at: number, turn: number)
+      if ending ~= nil then
+        const was = ending
+
+        ending = nil
+        finish(was)
+      end
+
+      -- each cycle plays the queues no row owns as one emit would; the turn
+      -- only counts up, so a switch off that lands on a cycle's end starts
+      -- nothing more
+      if cycled ~= nil and turn > turned then
+        turned = turn
+        ending = playing
+        playing = {}
+        cycled(obj, playing, if cycle > 0 then cycle else duration)
+      end
+
       for _, entry in bound do
         entry[2](entry[1].at(at))
       end

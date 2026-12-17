@@ -27,6 +27,10 @@ export type Module = {
   companions: { { [string]: knob.Knob } }?,
   duration: knob.Rule?,
   constant: boolean?,
+  -- a constant module whose loop plays the queues no row owns once a cycle,
+  -- as an emit plays them, through ctx.cycled. one that ticks many times a
+  -- second leaves it off, and its ticks play none
+  cycleMods: boolean?,
   events: { string }?,
   -- plays on copies of its instance, each handed to ctx.copied once made, or
   -- says per instance whether it does
@@ -61,6 +65,10 @@ export type Ctx = {
   -- set for a module that copies: drives the queues no row owns on a copy,
   -- until `holder` lets it go
   copied: ((copy: Instance, holder: any) -> ())?,
+
+  -- set on a constant tick of a module with cycleMods: drives those queues on
+  -- the copy for one cycle of `span` seconds, until `holder` lets them go
+  cycled: ((copy: Instance, holder: any, span: number) -> ())?,
 }
 
 export type Track = {
