@@ -18,12 +18,13 @@ export type Up = {
 }
 
 -- the runs of one module: by the token their ticks share, and by instance. a
--- token whose run another took over from holds DISPLACED for as long as its
--- loop ticks, so those ticks leave the newer run be. `ticking` answers whether
--- a token's loop or window still starts ticks
+-- token whose run another took over from holds DISPLACED, and sits in
+-- `marks`, so its loop's later ticks leave the newer run be. `ticking`
+-- answers whether a token's loop or window still starts ticks
 export type Book = {
   tokens: { [any]: any },
   instances: { [Instance]: Up },
+  marks: { [any]: true },
   ticking: (token: any) -> boolean,
 }
 
@@ -64,15 +65,21 @@ function standing.book(ticking: (token: any) -> boolean): Book
   return {
     tokens = setmetatable({}, { __mode = "k" }) :: any,
     instances = setmetatable({}, { __mode = "k" }) :: any,
+    marks = setmetatable({}, { __mode = "k" }) :: any,
     ticking = ticking,
   }
 end
 
--- every displaced token whose loop starts no more ticks, gone
+-- every displaced token whose loop starts no more ticks, gone. it walks the
+-- marks alone, so a book of many runs and no displaced one costs nothing
 const function sweep(book: Book)
-  for token, held in book.tokens do
-    if held == DISPLACED and not book.ticking(token) then
-      book.tokens[token] = nil
+  for token in book.marks do
+    if not book.ticking(token) then
+      book.marks[token] = nil
+
+      if book.tokens[token] == DISPLACED then
+        book.tokens[token] = nil
+      end
     end
   end
 end
@@ -96,6 +103,7 @@ function standing.claim(book: Book, token: any, obj: Instance): Up?
 
     if before.displaced then
       book.tokens[before.token] = DISPLACED
+      book.marks[before.token] = true
     end
 
     if before.stop ~= nil then

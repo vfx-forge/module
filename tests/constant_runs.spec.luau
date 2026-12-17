@@ -454,6 +454,42 @@ harness.suite(function()
       end)
     end)
 
+    test("a long window displaced by a short one leaves only its mark, gone at the next run's end", function()
+      staged(function(fake)
+        const b = beamOf({ EmitDuration = 4 })
+        const book = beamPlay.standing
+
+        effects.emit(0, b)
+        run(0.5)
+
+        -- set behind the watch, so the first window's run is not edited
+        attr.set(b, "EmitDuration", 1)
+        effects.emit(0, b)
+        expect(#copies(fake, b)).toBe(1)
+
+        -- the short window's run ends while the long one still ticks, so
+        -- its mark outlives both: a frozen mark, which holds nothing
+        run(6)
+        expect(#copies(fake, b)).toBe(0)
+        expect(next(book.instances)).toBe(nil)
+
+        local marks = 0
+
+        for _, held in book.tokens do
+          expect(held.obj).toBe(nil)
+          marks += 1
+        end
+
+        expect(marks).toBe(1)
+
+        -- the next run's end sweeps it, its loop long over
+        effects.emit(0, b)
+        run(3)
+        expect(next(book.tokens)).toBe(nil)
+        expect(next(book.marks)).toBe(nil)
+      end)
+    end)
+
     test("a modifier keeps time with the loop's Speed, with no gap before each cycle ends", function()
       staged(function(fake)
         const b = beamOf({ Speed = 0.5 })
