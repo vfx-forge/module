@@ -4889,7 +4889,10 @@ harness.suite(function()
 
           randomized(part, "OrbitRadius", 2, 10)
 
-          const env = effects.emit(0, part)
+          -- a seed of its own: drawn from the runtime's, the two radii moved
+          -- with every emit an earlier spec made, and some draws land closer
+          -- than the tolerance
+          const env = effects.emit(0, part, { seed = 1 })
 
           frames(90)
 
