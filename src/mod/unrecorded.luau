@@ -1,5 +1,10 @@
 local RunService = game:GetService("RunService")
 
+const logger = require("@mod/logger")
+
+-- the roots that refused a flip, warned of once each
+const REFUSED: { [Instance]: true } = setmetatable({}, { __mode = "k" }) :: any
+
 const unrecorded = {}
 
 -- the child of a service `inst` stands in, the service itself when `inst`
@@ -41,9 +46,20 @@ function unrecorded.write(within: { Instance }, write: () -> ()): (boolean, any)
     for _, inst in within do
       const root = unrecorded.rootOf(inst)
 
-      if root ~= nil and root.Archivable then
-        root.Archivable = false
+      if root == nil or not root.Archivable then
+        continue
+      end
+
+      -- a root that refuses the flip is written as before, into the history
+      const turned, why = pcall(function()
+        (root :: Instance).Archivable = false
+      end)
+
+      if turned then
         table.insert(flipped, root)
+      elseif REFUSED[root] == nil then
+        REFUSED[root] = true
+        logger.warn(`{root:GetFullName()} refused Archivable, so writes under it enter the undo history: {why}`)
       end
     end
   end
@@ -51,7 +67,9 @@ function unrecorded.write(within: { Instance }, write: () -> ()): (boolean, any)
   const ok, err = pcall(write)
 
   for _, root in flipped do
-    root.Archivable = true
+    pcall(function()
+      root.Archivable = true
+    end)
   end
 
   return ok, err
