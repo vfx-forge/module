@@ -2,8 +2,16 @@ local RunService = game:GetService("RunService")
 
 const unrecorded = {}
 
--- the child of a service `inst` stands in, nil outside the place
+-- the child of a service `inst` stands in, the service itself when `inst`
+-- is one (an animator under Lighting drives Lighting), nil outside the place.
+-- a service's Archivable keeps its own writes out of the history as well
+-- (measured 2026-12-17: ClockTime written with Lighting not Archivable never
+-- came back on undo, and written with it Archivable folded into the next step)
 function unrecorded.rootOf(inst: Instance): Instance?
+  if inst.Parent == game then
+    return inst
+  end
+
   local at = inst
 
   while true do
