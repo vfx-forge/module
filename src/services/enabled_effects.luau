@@ -54,9 +54,44 @@ function enabled_effects.token(reel: scheduler.Reel?, seed: number?, above: cloc
   return token
 end
 
+-- what runs once a token's loop or window stops ticking
+local Stopping: { [lifetime.emit]: { () -> () } } = setmetatable({}, { __mode = "k" }) :: any
+
 -- whether the loop or window whose token this is still starts ticks
 function enabled_effects.ticking(token: lifetime.emit): boolean
   return Ticking[token] == true
+end
+
+-- `fn` once the token's loop or window stops ticking, at once if it has
+function enabled_effects.stopped(token: lifetime.emit, fn: () -> ())
+  if Ticking[token] == nil then
+    fn()
+    return
+  end
+
+  const waiting = Stopping[token]
+
+  if waiting == nil then
+    Stopping[token] = { fn }
+  else
+    table.insert(waiting, fn)
+  end
+end
+
+const function stopTicking(token: lifetime.emit)
+  Ticking[token] = nil
+
+  const waiting = Stopping[token]
+
+  if waiting == nil then
+    return
+  end
+
+  Stopping[token] = nil
+
+  for _, fn in waiting do
+    task.spawn(fn)
+  end
 end
 
 -- what an enabled instance runs every frame: a tick each `1 / Rate` seconds of
@@ -131,7 +166,7 @@ function enabled_effects.window(ctx: reader.Ctx, module: registry.Module, durati
       lifetime.clear(window)
     end
 
-    Ticking[window] = nil
+    stopTicking(window)
     lifetime.seal(window)
   end)
 
@@ -180,7 +215,7 @@ function enabled_effects.window(ctx: reader.Ctx, module: registry.Module, durati
   lifetime.wait(scope, duration)
 
   spawning = false
-  Ticking[window] = nil
+  stopTicking(window)
   lifetime.seal(window)
   lifetime.await(window)
   handle:Disconnect()
@@ -349,7 +384,7 @@ function enabled_effects.add(obj: Instance)
     Ticking[token] = true
     table.insert(tempScope, function()
       ticks:Disconnect()
-      Ticking[token] = nil
+      stopTicking(token)
     end)
   end
 

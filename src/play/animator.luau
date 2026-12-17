@@ -386,30 +386,48 @@ function play.emit(ctx: reader.Ctx, attrs: any)
       return
     end
 
+    local freed = false
+
     const function free()
+      if freed then
+        return
+      end
+
+      freed = true
       standing.down(Standing, up)
     end
 
     -- a run outlives the tick that starts it and lets go itself once over. a
     -- newer one takes the property over from it as it first writes (take's
     -- `took`), so the property never goes back for a frame in between
-    local started = false
+    local settled = false
 
     lifetime.hold(scope, function()
-      if not started then
+      if not settled then
         free()
       end
     end)
 
-    started = target ~= nil and constantRun(ctx, attrs, target :: Instance, free, up)
+    const started = target ~= nil and constantRun(ctx, attrs, target :: Instance, free, up)
+
+    -- one that starts none stays up with nothing to run, so the loop's later
+    -- ticks claim nothing until a row is edited or the loop stops
+    if not started then
+      up.stop = free
+      enabled_effects.stopped(scope.emit, free)
+    end
+
+    settled = true
 
     -- one on the same target and property hands it over as this run first
     -- writes (take's `took`), so it never goes back for a frame. any other
     -- is stopped here: an edit of the Property or Target row, or of the
-    -- lanes down to none, would leave it looping beside this one
+    -- lanes down to none, would leave it looping beside this one. a loop
+    -- switched off while this one waited leaves it to play out
     const old = if replaced ~= nil and replaced ~= up then replaced.run else nil
+    const same = started and old ~= nil and old.target == target and old.name == attrs.Property
 
-    if old ~= nil and not (started and old.target == target and old.name == attrs.Property) then
+    if old ~= nil and not same and enabled_effects.ticking(scope.emit) then
       old.stop()
     end
 

@@ -1059,6 +1059,90 @@ harness.suite(function()
       end)
     end)
 
+    test("with nothing to run, claims once and not again each tick until a row is edited", function()
+      staged(function()
+        const part, held = animated()
+        const claim = standing.claim
+        local claims = 0
+
+        standing.claim = function(...)
+          const up = claim(...)
+
+          if up ~= nil then
+            claims += 1
+          end
+
+          return up
+        end
+
+        -- a property with no lanes, written through the cache it sits in
+        part.Reflectance = 0
+        attr.set(held, "Property", "Reflectance")
+
+        const ok, err = pcall(function()
+          enabled_effects.switch(held, true)
+          run(2)
+          expect(claims).toBe(1)
+
+          -- the edit is taken up at the next tick
+          edit(held, "Property", "Transparency")
+          run(0.6)
+          expect(claims).toBe(2)
+          expect(part.Transparency > REST).toBe(true)
+
+          -- and one left idle goes with its loop
+          edit(held, "Property", "Reflectance")
+          run(0.6)
+          expect(claims).toBe(3)
+          expectNear("back at rest", part.Transparency, REST)
+
+          enabled_effects.switch(held, false)
+          run(1)
+          expect(next(animatorPlay.standing.tokens)).toBe(nil)
+          expect(next(animatorPlay.standing.instances)).toBe(nil)
+          expect(#(watching[held] or {})).toBe(0)
+        end)
+
+        standing.claim = claim
+
+        if not ok then
+          error(err, 0)
+        end
+      end)
+    end)
+
+    test("switched off while an edited run waits out its delay, lets the run it replaces play out", function()
+      staged(function()
+        const part, held = animated({ EmitDelay = 0.3 })
+
+        -- a cycle of two seconds, so the switch off lands mid cycle
+        const row = mods.attrName("property", "Transparency")
+
+        lanes(held, "Transparency", { start = { tween(0, 1, 2) }, ["end"] = { tween(nil, 0.5, 0.5) } })
+        attr.set(held, row, held:GetAttribute(row))
+
+        enabled_effects.switch(held, true)
+        run(1)
+        expect(part.Transparency > REST).toBe(true)
+
+        -- a tick takes the edit up and waits out its delay, and the loop is
+        -- switched off meanwhile
+        lanes(held, "Transparency", { start = { tween(nil, 1, 2) }, ["end"] = { tween(nil, 0.5, 0.5) } })
+        edit(held, row, held:GetAttribute(row))
+        run(0.3)
+        enabled_effects.switch(held, false)
+
+        -- past the delay the old run still climbs to the end of its cycle
+        const was = part.Transparency
+
+        run(0.4)
+        expect(part.Transparency > was).toBe(true)
+
+        run(3)
+        expectNear("rest", part.Transparency, REST)
+      end)
+    end)
+
     test("overlapping Duration emits leave nothing in its book once all have ended", function()
       staged(function()
         const _, held = animated({ EmitDuration = 1 })
