@@ -6,12 +6,15 @@ local value = require("@mod/value")
 local logger = require("@mod/logger")
 local reader = require("@mod/reader")
 local utility = require("@mod/utility")
+local clock = require("@mod/clock")
 local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
 local modifiers = require("@mod/modifiers")
 local legacy_mods = require("@mod/legacy_mods")
 
 local timing_common = require("@mod/common/timing")
+
+type Clock = clock.Clock
 
 -- how many throwing writes a driven target gets before the applier gives up on
 -- it, where a throw left to the scheduler would end the driver on the first
@@ -176,6 +179,10 @@ export type DriveOpts = {
 
   -- written where the editor's history never sees, the put back included
   unrecorded: boolean?,
+
+  -- the clock the driver counts on, in place of its emit's: a constant
+  -- beam's cycle hands its tick's, which a passive loop's Speed scales
+  above: Clock?,
 }
 
 -- an effect gives its pool takes back among its cleanups and a plain holder
@@ -252,7 +259,7 @@ local function drive(
     speedAt, speedUntil, lead = speedOf(queue, rolls, linked)
   end
 
-  local fx = lifetime.effect(scope.emit, scope.depth, scope.effects)
+  local fx = lifetime.effect(scope.emit, scope.depth, scope.effects, if opts ~= nil then opts.above else nil)
 
   if opts ~= nil and opts.owner ~= nil then
     before(opts.owner, function()
@@ -520,8 +527,9 @@ end
 -- attributes a reader already read off the instance, so one with a module is
 -- read once rather than once more here. `from` is the instance the queues are
 -- stored on when `obj` is a copy an effect plays on, `owner` the holder of
--- that copy (DriveOpts.owner), and `delay` the effect's EmitDelay when the
--- queues start before the emit does (DriveOpts.delay)
+-- that copy (DriveOpts.owner), `delay` the effect's EmitDelay when the
+-- queues start before the emit does (DriveOpts.delay), and `above` the clock
+-- they count on in place of the emit's (DriveOpts.above)
 function emitters.applyMods(
   obj: Instance,
   scope: types.scope,
@@ -531,10 +539,15 @@ function emitters.applyMods(
   map: { [string]: any }?,
   from: Instance?,
   owner: any?,
-  delay: number?
+  delay: number?,
+  above: Clock?
 )
   const stored = from or obj
-  const opts = if owner ~= nil or delay ~= nil then { owner = owner, delay = delay } else nil
+  const opts = if owner ~= nil
+      or delay ~= nil
+      or above ~= nil
+    then { owner = owner, delay = delay, above = above }
+    else nil
 
   -- driven in the order of their keys, not the map's hash order, since each
   -- driver rolls its randomizers from the effect's generator as it starts,
@@ -856,8 +869,12 @@ function emitters.dispatch(
     const applies = not animates and (not own or reflected ~= nil)
 
     if applies and constant and effect.cycleMods == true then
+      -- on the tick's clock, which a passive loop's Speed scales and a
+      -- window's hangs from, as the copy's own rows count
       ctx.cycled = function(copy: Instance, holder: any, span: number)
-        emitters.applyMods(copy, scope, span, owned, reflected, map, if copy == obj then nil else obj, holder)
+        const from = if copy == obj then nil else obj
+
+        emitters.applyMods(copy, scope, span, owned, reflected, map, from, holder, nil, scope.clock)
       end
     elseif applies and not constant then
       -- an effect that plays on a copy hands each copy over once it has made

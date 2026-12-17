@@ -454,6 +454,30 @@ harness.suite(function()
       end)
     end)
 
+    test("a modifier keeps time with the loop's Speed, with no gap before each cycle ends", function()
+      staged(function(fake)
+        const b = beamOf({ Speed = 0.5 })
+
+        lanes(b, "Brightness", { start = { tween(0, 1.5, 0.75) } })
+        attr.cache(b)
+
+        enabled_effects.switch(b, true)
+        harness.render(FRAME)
+
+        const copy = shown(fake, b)
+
+        -- the cycle lasts 1.5 s at half speed, the modifier with it
+        for i = 1, 14 do
+          harness.render(FRAME)
+          expectNear(`half speed {i}`, copy.Brightness, i * 0.1)
+        end
+
+        enabled_effects.switch(b, false)
+        run(4)
+        expect(#copies(fake, b)).toBe(0)
+      end)
+    end)
+
     test("plays a modifier on a reflected property over each cycle, from its start each time", function()
       staged(function(fake)
         const b = beamOf()
