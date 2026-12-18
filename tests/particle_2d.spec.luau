@@ -1,8 +1,10 @@
 local resize = require("@mod/resize")
 local retime = require("@mod/retime")
 local harness = require("@tests/harness")
+local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
+local Particle = require("@vfx/particle")
 local particle_2d = require("@vfx/particle_2d")
 local test, expect = harness.test, harness.expect
 
@@ -159,6 +161,22 @@ harness.suite(function()
       expect(obj.Enabled).toBe(false)
 
       lifetime.clear(emit)
+    end)
+
+    test("an unset count reads as 1 only in the plugin", function()
+      const rows = Particle.rows()
+      const plugin = utility.PLUGIN_CONTEXT
+
+      utility.PLUGIN_CONTEXT = false
+      const outside = rows.EmitCount.rule()
+
+      utility.PLUGIN_CONTEXT = true
+      const inside = rows.EmitCount.rule()
+
+      utility.PLUGIN_CONTEXT = plugin
+
+      expect(outside).toBe(nil)
+      expect(inside).toBe(1)
     end)
 
     test("with no count and no duration written it emits nothing", function()
