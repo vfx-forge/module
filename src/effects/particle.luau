@@ -9,7 +9,7 @@ local adapters = require("@mod/adapters")
 local function rows()
   local attributes = {
     -- a count only the plugin defaults: anywhere else a particle emits once
-    -- an author has written one
+    -- an author has written one, or an EmitDuration
     EmitCount = knob(function()
         return if utility.PLUGIN_CONTEXT then 1 else nil
       end)

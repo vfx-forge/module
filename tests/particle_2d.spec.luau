@@ -1,8 +1,10 @@
 local resize = require("@mod/resize")
 local retime = require("@mod/retime")
 local harness = require("@tests/harness")
+local utility = require("@mod/utility")
 local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
+local Particle = require("@vfx/particle")
 local particle_2d = require("@vfx/particle_2d")
 local test, expect = harness.test, harness.expect
 
@@ -82,7 +84,7 @@ local function still(at: number)
 end
 
 -- an emit of the emitter's module, its rows as the reader answers them
-local function play(obj: any, attrs: any, copied: { Instance }): lifetime.emit
+local function play(obj: any, attrs: any, copied: { Instance }, unset: boolean?): lifetime.emit
   local emit = lifetime.emit(nil)
   local fx = lifetime.effect(emit, 0, nil)
 
@@ -98,7 +100,10 @@ local function play(obj: any, attrs: any, copied: { Instance }): lifetime.emit
     }
     local rows = table.clone(attrs)
 
-    rows.EmitCount = rows.EmitCount or 1
+    if not unset then
+      rows.EmitCount = rows.EmitCount or 1
+    end
+
     rows.EmitDelay = rows.EmitDelay or 0
     rows.EmitDuration = rows.EmitDuration or 0
 
@@ -141,6 +146,55 @@ harness.suite(function()
       expect(copied).toEqual({ obj })
 
       lifetime.clear(emit)
+    end)
+
+    test("with no count written, a duration alone plays its window and a burst of 1", function()
+      local obj = emitter(frame("GuiObject"))
+      local copied = {}
+      local emit = play(obj, { EmitDuration = 1 }, copied, true)
+
+      expect(obj.emitted).toEqual({ 1 })
+      expect(obj.Enabled).toBe(true)
+
+      harness.render(1.1)
+
+      expect(obj.Enabled).toBe(false)
+
+      lifetime.clear(emit)
+    end)
+
+    test("an unset count reads as 1 only in the plugin", function()
+      const rows = Particle.rows()
+      const plugin = utility.PLUGIN_CONTEXT
+
+      local outside, inside
+
+      const ok, err = pcall(function()
+        utility.PLUGIN_CONTEXT = false
+        outside = rows.EmitCount.rule()
+
+        utility.PLUGIN_CONTEXT = true
+        inside = rows.EmitCount.rule()
+      end)
+
+      utility.PLUGIN_CONTEXT = plugin
+
+      if not ok then
+        error(err, 0)
+      end
+
+      expect(outside).toBe(nil)
+      expect(inside).toBe(1)
+    end)
+
+    test("with no count and no duration written it emits nothing", function()
+      local obj = emitter(frame("GuiObject"))
+      local copied = {}
+      local emit = play(obj, {}, copied, true)
+
+      expect(obj.emitted).toEqual({})
+      expect(obj.Enabled).toBe(false)
+      expect(emit.done).toBe(true)
     end)
 
     test("under no GuiObject it emits nothing and drives none of its rows", function()

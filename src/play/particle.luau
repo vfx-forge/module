@@ -98,6 +98,12 @@ function play.play(ctx: reader.Ctx, attrs: any, props: any, place: (ctx: reader.
   local count = attrs.EmitCount
   local duration = attrs.EmitDuration
 
+  -- a duration written without a count is authored too, and plays the burst
+  -- of 1 the plugin shows for it
+  if count == nil and duration > 0 then
+    count = 1
+  end
+
   -- a count the reader could not make a number of, text that spells none,
   -- emits nothing rather than throwing on the compare
   if type(count) ~= "number" or (count <= 0 and duration <= 0) then
