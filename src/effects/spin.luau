@@ -122,6 +122,7 @@ spin.attributes = {
       return attrs.SpinRotation * attrs.SpinDuration
     end)
     :rotation()
+    :pace("SpinSpeed", "SpinDuration")
     :label("Turn")
     :hint("Degrees the model turns in all over its duration, per axis.")
     :hidden(shownRate),
@@ -154,8 +155,9 @@ spin.attributes = {
 spin.properties = {}
 
 spin.layout = {
-  { title = "Emit", entries = { "EmitDelay", "ResetDelay", "ResetOnFinish" } },
-  { title = "Spin", entries = { "SpinTurn", "SpinRotation", "SpinDuration", "SpinSpeed", "SyncPosition", "Scale" } },
+  { title = "Emit", entries = { "EmitDelay", "SpinDuration", "SyncPosition" } },
+  { title = "Motion", entries = { "SpinTurn", "SpinRotation", "SpinSpeed", "Scale" } },
+  { title = "Finish", entries = { "ResetOnFinish", "ResetDelay" } },
 }
 
 function spin.duration(_, attrs: any)

@@ -447,8 +447,15 @@ local function seedOf(row: any, name: string, found: { string })
   end
 end
 
+const function numberRow(rows: { [string]: any }, name: any): boolean
+  const other = if type(name) == "string" then rows[name] else nil
+
+  return other ~= nil and knob.is(other) and rawget(other, "kind") == "number"
+end
+
 -- a rotation opens on rings, so it is a Vector3 of degrees in no other row
--- shape, and the row it spins by is a Vector3 row of the same effect
+-- shape, and the row it spins by is a Vector3 row of the same effect, or the
+-- rows its turn is paced by are number rows of it
 local function rotationOf(row: any, name: string, rows: { [string]: any }, found: { string })
   if rawget(row, "kind") ~= "Vector3" then
     once(found, `the rotation of {name} needs a Vector3 param`)
@@ -464,6 +471,21 @@ local function rotationOf(row: any, name: string, rows: { [string]: any }, found
   end
 
   const partner = rawget(row, "spinRow")
+  const speed = rawget(row, "paceSpeed")
+  const duration = rawget(row, "paceDuration")
+
+  if partner ~= nil and (speed ~= nil or duration ~= nil) then
+    once(found, `the rotation of {name} cannot both spin and be paced`)
+    return
+  end
+
+  if speed ~= nil or duration ~= nil then
+    if not numberRow(rows, speed) or not numberRow(rows, duration) then
+      once(found, `the pace of {name} must name two number rows`)
+    end
+
+    return
+  end
 
   if partner == nil then
     return
@@ -665,6 +687,8 @@ local function rowsOf(given: any, label: string, found: { string }): { [string]:
 
       if rawget(rows[name], "isRotation") == true then
         rotationOf(rows[name], name, rows, found)
+      elseif rawget(rows[name], "paceSpeed") ~= nil or rawget(rows[name], "paceDuration") ~= nil then
+        once(found, `the pace of {name} needs a rotation`)
       end
     end
   end

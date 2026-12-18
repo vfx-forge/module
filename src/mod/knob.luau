@@ -72,6 +72,8 @@ type Fields = {
   alphaRow: string?,
   isRotation: boolean,
   spinRow: string?,
+  paceSpeed: string?,
+  paceDuration: string?,
   isSlider: boolean,
   isWhole: boolean,
   dragLower: number?,
@@ -118,6 +120,8 @@ local function make(default: any): Knob
     alphaRow = nil,
     isRotation = false,
     spinRow = nil,
+    paceSpeed = nil,
+    paceDuration = nil,
     isSlider = false,
     isWhole = false,
     dragLower = nil,
@@ -228,6 +232,15 @@ end
 function Knob.rotation(self: Knob, speedRow: string?): Knob
   self.isRotation = true
   self.spinRow = speedRow
+  return self
+end
+
+-- a rotation that is a turn made over a duration rather than a spin of its
+-- own: the named number rows, a speed multiplier and the seconds the turn
+-- takes at a speed of 1, are what the rings' coil edits it by
+function Knob.pace(self: Knob, speedRow: string, durationRow: string): Knob
+  self.paceSpeed = speedRow
+  self.paceDuration = durationRow
   return self
 end
 
