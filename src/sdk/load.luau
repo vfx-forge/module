@@ -447,7 +447,6 @@ local function seedOf(row: any, name: string, found: { string })
   end
 end
 
--- whether `name` is a number row of the same effect
 const function numberRow(rows: { [string]: any }, name: any): boolean
   const other = if type(name) == "string" then rows[name] else nil
 
