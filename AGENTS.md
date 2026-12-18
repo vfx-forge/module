@@ -10,7 +10,31 @@ Follow this whether you are changing code here directly or preparing a PR. Code 
 
 ## Tests
 
-Tests here are for what plays: an effect's timing, a modifier's value at a given time, a codec, a legacy format read. Write one when a bug there would change an effect silently. Do not write one that restates the implementation or would pass before and after the change, and delete a feature's tests with it. While working, run the specs near the change; run `lune run tests/run` once before a release. A flaky test is fixed or deleted, never rerun until it passes.
+Tests are for bugs that are silent and costly. Everything else is checked by running it and looking at it. The same rule, in the same words, is in the VFX Forge plugin's AGENTS.md and forge-cloud's CLAUDE.md.
+
+Write a test for:
+- Codecs, formats and serialization: anything encoded, decoded, framed, hashed or signed, every wire protocol (relay, render, Studio bridge, MCP), file formats (stored attributes, modifier and state queues, sequences, effect files), and parity fixtures between the web and Studio.
+- Conversions and migrations of user data (legacy attribute formats, old tween children, spin model rows).
+- Runtime playback math: what an effect does at a given time (timing, a modifier's value, which frame shows, seeded randomness).
+- Server auth, signing, entitlements and per-account isolation.
+- Money and metering: prices, checkout, billing, quotas and rate limits that bill.
+- Render caps and sandboxes: limits that would let bad data through, and what agent or custom effect code may reach.
+- Anything else where a bug loses or corrupts data without anyone seeing it.
+
+Do not write a test for:
+- UI and layout, page content or copy. Check it by playing the effect and looking at it.
+- Removing a feature. Delete its tests with it.
+- Glue code, wiring and one-line fixes.
+- A test that restates the implementation, mocks everything and checks the mocks were called, or would pass before and after the change.
+- Timing, allocation or call-order pins, and the wording of a message.
+
+An existing test that fits no "write" line is deleted when it is next touched, not kept because it is there. By December 2026 the suites held about 18,900 tests across the repos, mostly because plans asked for a test per task; in the day that prompted the prune, every bug found was caught by a reviewer or a live check, none by a suite. They were pruned to the list above.
+
+How to run them:
+- No test-first by default. Write the test where it earns its keep, before or after the code.
+- While working, run only the specs near the change. Run the full suite (`lune run tests/run`) once, before a release tag or a deploy.
+- A flaky test is fixed or deleted, never rerun until it passes.
+- Plans do not require a test per task, and per-task reviews are for risky tasks only (data, relay, security); everything else gets one review at the end.
 
 ## Layout
 
