@@ -102,7 +102,7 @@ selene generate-roblox-std
 
 Run that once after cloning. Without it `selene` cannot resolve the standard library. CI does not need it, because selene is not a gate there yet.
 
-## Tests
+## The suite in CI
 
 `lune run tests/run` is the suite CI judges every push and pull request by, and every spec in it is deterministic, so a check that times code or counts allocations does not belong in it: it measures the process it runs in, not the change.
 
