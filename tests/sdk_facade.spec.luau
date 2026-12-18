@@ -1,3 +1,4 @@
+local fs = require("@lune/fs")
 local mod = require("@mod/mod")
 local attr = require("@mod/attributes")
 local knob = require("@mod/knob")
@@ -80,8 +81,63 @@ local function ended(env: any): boolean
   return env.Finished:getStatus() == "Resolved"
 end
 
+-- the field names a block of the types file declares at one indent
+local function fieldsOf(lines: { string }, from: number, indent: string): ({ [string]: boolean }, { [string]: number })
+  local names = {}
+  local nested = {}
+  local i = from
+
+  while i <= #lines do
+    local line = lines[i]
+
+    if string.match(line, `^{string.sub(indent, 3)}}`) then
+      break
+    end
+
+    local name = string.match(line, `^{indent}([%w_]+):`)
+
+    if name ~= nil then
+      names[name] = true
+
+      if string.match(line, "{%s*$") then
+        nested[name] = i + 1
+      end
+    end
+
+    i += 1
+  end
+
+  return names, nested
+end
+
 harness.suite(function()
   harness.describe("the sdk 1 facade", function()
+    test("every facade function has a type and every type a function", function()
+      local lines = string.split(fs.readFile("src/sdk/v1/types.luau"), "\n")
+      local start = table.find(lines, "export type V1 = {") :: number
+      local names, nested = fieldsOf(lines, start + 1, "  ")
+
+      for name, value in sdk do
+        expect(`{name} {names[name] == true}`).toBe(`{name} true`)
+
+        if type(value) == "table" then
+          local inner = fieldsOf(lines, nested[name], "    ")
+
+          for field in value do
+            expect(`{name}.{field} {inner[field] == true}`).toBe(`{name}.{field} true`)
+          end
+
+          for field in inner do
+            expect(`{name}.{field} {value[field] ~= nil}`).toBe(`{name}.{field} true`)
+          end
+        end
+      end
+
+      for name in names do
+        expect(`{name} {sdk[name] ~= nil}`).toBe(`{name} true`)
+      end
+    end)
+
     test("is frozen, and so is every table on it", function()
       expect(table.isfrozen(sdk)).toBe(true)
       expect(table.isfrozen(facade)).toBe(true)
