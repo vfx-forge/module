@@ -8,7 +8,6 @@
     "root": "./src",
     "z": "./pkg/Z/src",
     "tiniest": "./pkg/tiniest",
-    "tests": "./tests",
-    "docs": "./docs"
+    "tests": "./tests"
   }
 }
