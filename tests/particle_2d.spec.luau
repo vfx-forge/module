@@ -167,13 +167,21 @@ harness.suite(function()
       const rows = Particle.rows()
       const plugin = utility.PLUGIN_CONTEXT
 
-      utility.PLUGIN_CONTEXT = false
-      const outside = rows.EmitCount.rule()
+      local outside, inside
 
-      utility.PLUGIN_CONTEXT = true
-      const inside = rows.EmitCount.rule()
+      const ok, err = pcall(function()
+        utility.PLUGIN_CONTEXT = false
+        outside = rows.EmitCount.rule()
+
+        utility.PLUGIN_CONTEXT = true
+        inside = rows.EmitCount.rule()
+      end)
 
       utility.PLUGIN_CONTEXT = plugin
+
+      if not ok then
+        error(err, 0)
+      end
 
       expect(outside).toBe(nil)
       expect(inside).toBe(1)
