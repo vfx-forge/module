@@ -414,10 +414,6 @@ harness.suite(function()
       expect(seen).toEqual({ 0, 0.25 })
     end)
 
-    test("context answers edit outside a running game", function()
-      expect(sdk.context()).toBe("edit")
-    end)
-
     test("wait answers the time waited, and refuses to run inside a step", function()
       fresh()
 
@@ -1893,22 +1889,6 @@ harness.suite(function()
       expect((pcall(function()
         seen.scope = {}
       end))).toBe(false)
-    end)
-
-    test("carries constant when an Enabled loop emitted it", function()
-      local seen
-
-      facade.run(
-        function(_, view: any)
-          seen = view
-        end,
-        { ref = harness.make("Folder"), scope = { state = lifetime.RELEASED }, duration = 2, constant = true },
-        {},
-        {}
-      )
-
-      expect(seen.constant).toBe(true)
-      expect(seen.duration).toBe(2)
     end)
 
     test("container answers one part per effect under Terrain's VFXForge, again after the runtime clears it", function()

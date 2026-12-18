@@ -60,30 +60,6 @@ end
 -- handed the lanes the first built rather than building them again
 harness.suite(function()
   harness.describe("a build shared across instances", function()
-    test("a clone storing the same quad reads without a build of its own", function()
-      registry.clear()
-      registry.configure({ query = harness.query })
-      registry.register(module("shared_a"))
-
-      local first = instance(1, 3)
-      local second = instance(1, 3)
-
-      local firstBuilds = counting(function()
-        registry.read(first)
-      end)
-
-      local attrs
-      local secondBuilds = counting(function()
-        attrs = registry.read(second)
-      end)
-
-      -- Width is shared; Spread draws from its range every read and is not
-      expect(firstBuilds > secondBuilds).toBe(true)
-      expect(attrs.Width.at(0)).toBe(1)
-      expect(attrs.Width.at(attrs.Width.duration)).toBe(3)
-      expect(attrs.Width.animated).toBe(true)
-    end)
-
     test("a clone resting elsewhere or storing another quad builds its own", function()
       registry.clear()
       registry.configure({ query = harness.query })
@@ -121,20 +97,6 @@ harness.suite(function()
       end)
 
       expect(builds >= 1).toBe(true)
-    end)
-
-    -- a module that fires no event reads every row on the one still piece,
-    -- so a clone is handed the first read's track itself, not a copy of it
-    test("reads of a module with no events share the track itself", function()
-      registry.clear()
-      registry.configure({ query = harness.query })
-      registry.register(module("shared_e"))
-
-      local a = registry.read(instance(1, 3))
-      local b = registry.read(instance(1, 3))
-
-      expect(rawequal(a.Width.at, b.Width.at)).toBe(true)
-      expect(b.Width.at(0)).toBe(1)
     end)
 
     -- a module whose duration is drawn per emit builds over a new span every

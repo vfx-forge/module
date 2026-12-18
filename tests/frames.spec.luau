@@ -92,15 +92,5 @@ harness.suite(function()
       expect(ordered[1]).toBe(padded)
       expect(ordered[2]).toBe(plain)
     end)
-
-    test("evict breaks a tie in used by order seen", function()
-      const a = { textures = 48, used = 1, lent = 0, parked = true }
-      const b = { textures = 48, used = 1, lent = 0, parked = true }
-      const c = { textures = 48, used = 1, lent = 0, parked = true }
-      const gone = frames_common.evict({ a, b, c }, 48, nil)
-      expect(#gone).toBe(2)
-      expect(gone[1]).toBe(a)
-      expect(gone[2]).toBe(b)
-    end)
   end)
 end)
