@@ -71,6 +71,10 @@ local function staged(body: (fake: fake_pool.Fake, template: Part, parents: { In
 
   template.CFrame = CFrame.new(186, 0, 0)
   template.Size = Vector3.new(1, 1, 0.2)
+  template.CastShadow = true
+  template.CanCollide = true
+  template.CanTouch = true
+  template.CanQuery = true
   template:SetAttribute("Enabled", true)
 
   -- only a Vector3 multiplies a Vector3 under this host, so the rows the
@@ -106,6 +110,11 @@ harness.suite(function()
 
         expect(#parents).toBe(1)
         expect(parents[1]).toBe(copy)
+
+        expect(copy.CastShadow).toBe(false)
+        expect(copy.CanCollide).toBe(false)
+        expect(copy.CanTouch).toBe(false)
+        expect(copy.CanQuery).toBe(false)
 
         local size, cframe = held(camera, 0.2)
 

@@ -83,7 +83,8 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     part = copy
 
     -- a look held just ahead of the camera, never a body a touch or a ray
-    -- of the game's can meet
+    -- of the game's can meet, nor a shade cast on the ground below it
+    copy.CastShadow = false
     copy.CanCollide = false
     copy.CanTouch = false
     copy.CanQuery = false
