@@ -5,9 +5,19 @@ local lifetime = require("@mod/lifetime")
 local registry = require("@mod/registry")
 local scheduler = require("@mod/scheduler")
 
+local pool = require("@srv/pool")
+local mover = require("@srv/mover")
+
 local Spin = require("@vfx/spin")
 
 local play = {}
+
+play.engine = {
+  -- a part outside the workspace is never drawn, wherever it is placed
+  drawn = function(part: BasePart)
+    return part:IsDescendantOf(workspace)
+  end,
+}
 
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: BasePart
@@ -31,19 +41,8 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   local pos = attrs.OffsetPosition
   local rot = attrs.OffsetRotation * utility.DEG_TO_RAD
 
-  local originalCF = ref.CFrame
-  local originalSize = ref.Size
-  local originalColGroup = ref.CollisionGroup
-
-  ref.CollisionGroup = "ForgeMouseIgnore"
-
-  lifetime.hold(scope, function()
-    ref.Size = originalSize
-    ref.CFrame = originalCF
-    ref.CollisionGroup = originalColGroup ~= "" and originalColGroup or "Default"
-  end)
-
-  local function frame()
+  -- the size and frame the part is held at in front of the camera
+  local function placement(part: BasePart): (Vector3, CFrame)
     local camera = workspace.CurrentCamera
 
     local halfFovRad = math.rad(camera.FieldOfView / 2)
@@ -52,8 +51,46 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
     local cf = camera.CFrame * CFrame.new(0, 0, -distance)
 
-    ref.Size = Vector3.new(width, height, ref.Size.Z) * scale
-    ref.CFrame = cf * CFrame.new(pos) * CFrame.fromOrientation(rot.x, rot.y, rot.z)
+    return Vector3.new(width, height, part.Size.Z) * scale,
+      cf * CFrame.new(pos) * CFrame.fromOrientation(rot.x, rot.y, rot.z)
+  end
+
+  local frame: () -> ()
+  local part = ref
+
+  if play.engine.drawn(ref) then
+    local originalCF = ref.CFrame
+    local originalSize = ref.Size
+    local originalColGroup = ref.CollisionGroup
+
+    ref.CollisionGroup = "ForgeMouseIgnore"
+
+    lifetime.hold(scope, function()
+      ref.Size = originalSize
+      ref.CFrame = originalCF
+      ref.CollisionGroup = originalColGroup ~= "" and originalColGroup or "Default"
+    end)
+
+    function frame()
+      ref.Size, ref.CFrame = placement(ref)
+    end
+  else
+    -- a template kept outside the workspace plays on a copy of itself and
+    -- everything under it, placed in the workspace. its first pose is written
+    -- at once, before anything under it starts, so nothing plays where the
+    -- template sits
+    const copy = pool.take(scope, ref, false, true) :: BasePart
+    part = copy
+
+    copy.CollisionGroup = "ForgeMouseIgnore"
+    copy.Size, copy.CFrame = placement(copy)
+
+    function frame()
+      local size, cframe = placement(copy)
+
+      copy.Size = size
+      mover.move(scope, copy, cframe)
+    end
   end
 
   -- placed once the camera has settled, and before anything that follows it
@@ -75,7 +112,7 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   -- the part stays placed until the last effect under it finishes
   local children = lifetime.join(scope)
 
-  scope.effects.emitNested(ref, scope.depth + 1, scope, children, ref)
+  scope.effects.emitNested(part, scope.depth + 1, scope, children, ref)
   lifetime.awaitJoin(children)
 end
 
