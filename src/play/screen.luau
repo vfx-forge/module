@@ -82,11 +82,17 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     const copy = pool.take(scope, ref, false, true) :: BasePart
     part = copy
 
+    -- a look held just ahead of the camera, never a body a touch or a ray
+    -- of the game's can meet
+    copy.CanCollide = false
+    copy.CanTouch = false
+    copy.CanQuery = false
+    copy.Massless = true
     copy.CollisionGroup = "ForgeMouseIgnore"
     copy.Size, copy.CFrame = placement(copy)
 
     function frame()
-      local size, cframe = placement(copy)
+      const size, cframe = placement(copy)
 
       copy.Size = size
       mover.move(scope, copy, cframe)
