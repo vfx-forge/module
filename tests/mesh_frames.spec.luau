@@ -739,5 +739,48 @@ harness.suite(function()
         env:Clear()
       end)
     end)
+
+    test("each piece leaves the world when its own life ends, not its emit's longest", function()
+      staged(function(_, fake)
+        const attributes = { EffectDuration = NumberRange.new(0.5, 1), EmitCount = 3 }
+        const m = model({ attributes = attributes })
+        const env = effects.emit(0, m, { seed = 7 })
+        const pieces = fake.folder:GetChildren()
+        const left: { number } = {}
+
+        expect(#pieces).toBe(3)
+
+        for step = 1, 66 do
+          scheduler.frame(1 / 60)
+
+          for index, piece in pieces do
+            if left[index] == nil and piece.Parent == nil then
+              left[index] = step
+            end
+          end
+        end
+
+        local first, last, gone = math.huge, 0, 0
+
+        for index = 1, 3 do
+          const step = left[index]
+
+          if step ~= nil then
+            gone += 1
+            first = math.min(first, step)
+            last = math.max(last, step)
+          end
+        end
+
+        expect(gone).toBe(3)
+
+        -- seed 7 draws three lives apart, so three that all leave on one
+        -- frame were held for the longest
+        expect(first >= 30).toBe(true)
+        expect(last > first).toBe(true)
+
+        env:Clear()
+      end)
+    end)
   end)
 end)

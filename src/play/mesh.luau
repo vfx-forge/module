@@ -115,7 +115,7 @@ local function piece(
   -- where its last holder let it go
   obj.CFrame = pose(0)
 
-  lifetime.step(scope, function(deltaTime: number)
+  const stepping = lifetime.step(scope, function(deltaTime: number)
     mover.move(scope, obj, pose(deltaTime))
   end, "follow")
 
@@ -181,6 +181,14 @@ local function piece(
 
   scope.effects.emitOnFinish(emitOnFinish, obj, scope.depth + 1, scope, children)
   lifetime.awaitJoin(children)
+
+  -- a piece that ends ahead of its emit leaves the world at once, as a forge
+  -- mesh piece does: held for the emit's longest piece, a shorter one sat on
+  -- its flipbook's last frame for up to half its life, then vanished with it.
+  -- the pool takes it back when the effect lets go
+  stepping:Disconnect()
+  mover.cancel(obj)
+  obj.Parent = nil
 end
 
 local mesh: any = nil
