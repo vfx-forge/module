@@ -12,11 +12,22 @@ local MIN_SCALE = 0.001
 local spin: any = nil
 local turnOf: (ref: Instance, attrs: any) -> vector = nil :: any
 
+-- the models standing at the end of a turn for the frame that draws it, each
+-- by what puts it back at once
+const LEAVING: { [Instance]: () -> () } = setmetatable({}, { __mode = "k" }) :: any
+
 local play = {}
 
 function play.emit(ctx: reader.Ctx, attrs: any)
   local ref = ctx.ref :: Model
   local scope = ctx.scope
+
+  const leaving = LEAVING[ref]
+
+  -- it has nothing left to play, so it never drops the emit after it
+  if leaving ~= nil then
+    leaving()
+  end
 
   if lifetime.lock(scope, ref) or spin.static(attrs, ref) then
     return
@@ -98,11 +109,22 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     return if parent and sync then utility.getTransformedOriginExtents(parent) else originalPivot
   end
 
+  -- a trail starts where it first renders, so a model with one stands at the
+  -- start until a trail that opens with the turn has, and makes the whole turn
+  -- in the time left
+  local held = false
+  local start = 0
+
   tween.play(
     scope,
     curve.new(duration + resetDelay, "linear"),
     function(_, _, elapsed: number)
-      local alpha = timing_common.progress(elapsed, duration)
+      if held then
+        held = false
+        start = if elapsed < duration then elapsed else 0
+      end
+
+      local alpha = timing_common.progress(elapsed - start, duration - start)
 
       local r = turn * alpha
       turned = CFrame.fromOrientation(r.X, r.Y, r.Z)
@@ -117,6 +139,11 @@ function play.emit(ctx: reader.Ctx, attrs: any)
     turning
   )
 
+  const trailing = ref:FindFirstChildWhichIsA("Trail", true) ~= nil
+
+  -- from the first frame on, past the pose the tween wrote just now
+  held = trailing and lifetime.undrawn(scope)
+
   if parent and sync then
     lifetime.step(scope, function()
       if done then
@@ -126,6 +153,26 @@ function play.emit(ctx: reader.Ctx, attrs: any)
   end
 
   lifetime.awaitJoin(ended)
+
+  -- put back now, a turn with no ResetDelay would never render its end, and a
+  -- trail draws only what does
+  const unseen = resetOnFinish and duration > 0 and resetDelay <= 0 and lifetime.undrawn(scope)
+
+  if not unseen or not trailing then
+    return
+  end
+
+  const drawn = lifetime.join(scope)
+  const leave = lifetime.add(drawn)
+
+  LEAVING[ref] = leave
+
+  lifetime.hold(scope, function()
+    LEAVING[ref] = nil
+  end)
+
+  lifetime.step(scope, leave, "wait")
+  lifetime.awaitJoin(drawn)
 end
 
 function play.bind(module: any, readers: { turnOf: (ref: Instance, attrs: any) -> vector })

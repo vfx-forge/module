@@ -751,6 +751,73 @@ harness.suite(function()
       end
     )
 
+    test("a model with a trail stands at its start for a frame, then turns evenly to its end on time", function()
+      const m = model({ SpinTurn = Vector3.new(0, 90, 0), SpinDuration = 5 * FRAME, SpinSpeed_Duration = 0 })
+
+      harness.make("Trail", m:FindFirstChildOfClass("Part") :: Part)
+      effects.emit(0, m)
+
+      for _, share in { 0, 0.25, 0.5, 0.75, 1 } do
+        scheduler.frame(FRAME)
+        samePose(PIVOT[m], CFrame.fromOrientation(0, math.rad(90 * share), 0), `{share} of the turn`)
+      end
+
+      effects.deinit()
+    end)
+
+    test("a model with a trail stands at the end of its turn for a frame, which drops no emit", function()
+      const ENDS = 8
+
+      const function spun(trailing: boolean): Model
+        const m = model({
+          SpinTurn = Vector3.new(0, 90, 0),
+          SpinDuration = ENDS * FRAME,
+          SpinSpeed_Duration = 0,
+          ResetOnFinish = true,
+        })
+
+        if trailing then
+          harness.make("Trail", m:FindFirstChildOfClass("Part") :: Part)
+        end
+
+        return m
+      end
+
+      const function run(m: Model): any
+        const env = effects.emit(0, m)
+
+        for _ = 1, ENDS do
+          scheduler.frame(FRAME)
+        end
+
+        return env
+      end
+
+      const REST, TURNED_WHOLE = CFrame.new(), CFrame.fromOrientation(0, math.rad(90), 0)
+
+      const plain = spun(false)
+
+      expect(run(plain).Finished:getStatus()).toBe("Resolved")
+      samePose(PIVOT[plain], REST, "no trail, put back as the turn ends")
+      effects.deinit()
+
+      const m = spun(true)
+      const first = run(m)
+
+      samePose(PIVOT[m], TURNED_WHOLE, "the end of the turn, as it renders")
+
+      -- a second emit in the same frame plays, from the pose the model rests at
+      const second = run(m)
+
+      expect(first.Finished:getStatus()).toBe("Resolved")
+      samePose(PIVOT[m], TURNED_WHOLE, "the second turn's end")
+      scheduler.frame(FRAME)
+      samePose(PIVOT[m], REST, "put back a frame later")
+      expect(second.Finished:getStatus()).toBe("Resolved")
+
+      effects.deinit()
+    end)
+
     test("an emit while the last one still holds the model is dropped, and one after it ends plays", function()
       const ATTRS = {
         SpinTurn = Vector3.new(0, 90, 0),
