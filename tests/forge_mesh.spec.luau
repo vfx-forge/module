@@ -5279,6 +5279,65 @@ harness.suite(function()
       )
     end)
 
+    -- where the piece spawned `nth` stands over its first `count` frames, its
+    -- template holding a trail or not
+    const function walked(attributes: { [string]: any }, nth: number, trailing: boolean, count: number): { Vector3 }
+      const seen = {}
+
+      spawning(function(spawned)
+        pathed(attributes, path_curve.DEFAULT, function()
+          while #spawned < nth do
+            frames(1)
+          end
+
+          for i = 1, count do
+            seen[i] = spawned[nth].CFrame.Position
+            frames(1)
+          end
+        end, {
+          wrap = function(part, _, run)
+            if trailing then
+              harness.make("Trail", part)
+            end
+
+            run()
+          end,
+        })
+      end)
+
+      return seen
+    end
+
+    test("a delayed piece with a trail is drawn at its spawn first, then walks evenly to its end on time", function()
+      -- six frames of path, a hair short so the sixth is sure to end it
+      const short = { EmitDelay = 0.1, Lifetime = NumberRange.new(5.99 / 60, 5.99 / 60), DestroyDelay = 1 }
+      const plain, trailed = walked(short, 1, false, 7), walked(short, 1, true, 7)
+
+      expect(near(plain[1], PARENT.Position, EPSILON)).toBe(false)
+      expect(near(trailed[1], PARENT.Position, EPSILON)).toBe(true)
+      -- 1.2 of the plain piece's steps, where making up the frame at once is 2
+      const step = (plain[1] - PARENT.Position).Magnitude
+      const first = (trailed[2] - PARENT.Position).Magnitude
+
+      expect(first > step and first < 1.5 * step).toBe(true)
+      expect(near(plain[5], plain[6], LOOSE)).toBe(false)
+      expect(near(trailed[5], trailed[6], LOOSE)).toBe(false)
+      expect(near(trailed[6], plain[6], EPSILON)).toBe(true)
+      expect(near(trailed[7], plain[7], EPSILON)).toBe(true)
+    end)
+
+    test("a tick's piece, drawn at its spawn anyway, moves the same with a trail", function()
+      const window = { EmitDuration = 1, Rate = 15 }
+      const plain, trailed = walked(window, 2, false, 3), walked(window, 2, true, 3)
+
+      expect(near(plain[1], PARENT.Position, EPSILON)).toBe(true)
+      expect(near(plain[2], PARENT.Position, EPSILON)).toBe(false)
+
+      for i = 1, 3 do
+        expect(near(trailed[i], plain[i], EPSILON)).toBe(true)
+      end
+    end)
+
     test("Center ends every piece on the emitter's center", function()
       spawning(function(spawned)
         pathed({ PathEnd = "Center", EmitCount = 4 }, path_curve.DEFAULT, function()

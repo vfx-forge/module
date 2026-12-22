@@ -1170,6 +1170,15 @@ function lifetime.step(fx: effect, run: (deltaTime: number) -> (), phase: schedu
   return lifetime.hold(fx, scheduler.add(phase or "compute", run, fx.depth, fx))
 end
 
+-- whether what the effect makes now is stepped before it first renders. what
+-- a tick makes renders where it spawns, and a reel run to a frame renders none
+-- of the way there
+function lifetime.undrawn(fx: effect): boolean
+  const reel = fx.clock.reel
+
+  return not scheduler.ticking() and (reel == nil or reel.live)
+end
+
 -- parks the calling thread, whichever thread of the effect it is, until the
 -- frames add up to `seconds`, and answers how long that took. a wait of no
 -- usable length does not yield at all, and a wait on an effect that is no

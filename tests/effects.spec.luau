@@ -4005,6 +4005,7 @@ harness.suite(function()
     type Options = {
       bits: boolean?,
       flush: boolean?,
+      trail: boolean?,
       frames: { number },
       look: (fake: fake_pool.Fake, cleared: boolean) -> (),
     }
@@ -4087,6 +4088,10 @@ harness.suite(function()
           harness.make("Folder", template).Name = "Bits"
         end
 
+        if options.trail then
+          harness.make("Trail", template)
+        end
+
         for _, y in { 5, 9 } do
           height = y
 
@@ -4166,6 +4171,26 @@ harness.suite(function()
       })
 
       expect(seen).toEqual({ Vector3.new(0, 5, 0), Vector3.new(0, 9, 0) })
+    end)
+
+    test("a bezier piece with a trail is drawn at its start first, then walks evenly to its end on time", function()
+      for count, z in { 0, 2.5, 5, 7.5, 10 } do
+        local seen = {}
+
+        emitTwice(bezier, utility.BEZIER_TAG, { DestroyDelay = 1 }, {
+          flush = true,
+          trail = true,
+          frames = table.create(count, 0.2),
+          look = function(fake: fake_pool.Fake, cleared: boolean)
+            if not cleared then
+              table.insert(seen, position(fake.folder:GetChildren()[1]).Z)
+            end
+          end,
+        })
+
+        expect(math.abs(seen[1] - z) < 1e-4).toBe(true)
+        expect(math.abs(seen[2] - z) < 1e-4).toBe(true)
+      end
     end)
 
     test("a bezier projectile starts from the pose its path left pending", function()

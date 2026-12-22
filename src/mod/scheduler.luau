@@ -444,6 +444,9 @@ local function runAfter()
   end
 end
 
+-- the phase the pass in progress belongs to
+local running: string? = nil
+
 local function runPhases(within: Slots, phases: { string }, deltaTime: number)
   if passing then
     logger.warn("a frame of the scheduler started inside a pass, so it was skipped")
@@ -454,6 +457,8 @@ local function runPhases(within: Slots, phases: { string }, deltaTime: number)
     local slot = within[phase]
     local depths = slot.depths
     local i = 1
+
+    running = phase
 
     while i <= #depths do
       local depth = depths[i]
@@ -795,6 +800,12 @@ end
 -- not the pass, and may yield
 function scheduler.inPass()
   return passing and coroutine.running() == passer
+end
+
+-- whether the caller runs in a frame's last phase, so that what it makes is
+-- drawn where it spawns before its first step
+function scheduler.ticking()
+  return passing and running == "emit"
 end
 
 -- what a step added now, or an emit started now, leaves out of its first

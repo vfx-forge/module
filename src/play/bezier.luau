@@ -180,10 +180,26 @@ function play.emit(ctx: reader.Ctx, attrs: any)
 
       local path = curve.new(duration, attrs.EasingCurve)
 
+      -- a trail starts where it first renders, so a piece with one stands at
+      -- the path's start until it has, and walks it whole in the time left. a
+      -- path of a frame or less has none left, and ends at once
+      local held = false
+      local start = 0
+
       tween.play(
         scope,
         path,
         function(alpha: number, deltaTime: number, elapsed: number)
+          if held then
+            held = false
+            start = if elapsed < duration then elapsed else 0
+          end
+
+          if start > 0 then
+            elapsed = duration * (elapsed - start) / (duration - start)
+            alpha = path:at(elapsed / duration)
+          end
+
           local pos1 = getPos(alpha)
           local newCF = CFrame.new(pos1)
 
@@ -261,6 +277,9 @@ function play.emit(ctx: reader.Ctx, attrs: any)
           }, onFinish)
         end
       )
+
+      -- from the first frame on, past the pose the tween wrote just now
+      held = lifetime.undrawn(scope) and obj:FindFirstChildWhichIsA("Trail", true) ~= nil
     end)
 
     if not ok then

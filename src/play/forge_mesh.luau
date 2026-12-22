@@ -1547,6 +1547,32 @@ const function piece(
     aim()
   end
 
+  -- a trail starts where it first renders, so a piece with one stands at its
+  -- spawn until it has. the frame that takes is made up evenly over the rest
+  -- of its life, as a trail draws one long step as a straight cut
+  local held = lifetime.undrawn(scope) and obj:FindFirstChildWhichIsA("Trail", true) ~= nil
+  local owed = 0
+
+  const function paced(deltaTime: number)
+    if held then
+      held = false
+      owed = deltaTime
+
+      return 0
+    end
+
+    if owed == 0 then
+      return deltaTime
+    end
+
+    const left = duration - age - owed
+    const extra = if left > deltaTime then owed * deltaTime / left else owed
+
+    owed -= extra
+
+    return deltaTime + extra
+  end
+
   const function advance(deltaTime: number)
     -- a landed piece turns onto the surface on the effect's clock, through
     -- its destroy delay too
@@ -1574,7 +1600,7 @@ const function piece(
     end
 
     -- the last step lands on the end of the piece's life exactly
-    const dt = math.min(deltaTime, duration - age)
+    const dt = math.min(paced(deltaTime), duration - age)
 
     age += dt
 
