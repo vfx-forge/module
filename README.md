@@ -19,7 +19,7 @@ The emit module is licensed under the [VFX Forge Developer License 2.0](https://
 Add it under `[dependencies]` in your `wally.toml`:
 
 ```toml
-ForgeVFX = "zilibobi/forge-vfx@3.6.1"
+ForgeVFX = "zilibobi/forge-vfx@3.6.2"
 ```
 
 #### npm (TypeScript)
